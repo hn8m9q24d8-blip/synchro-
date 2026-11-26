@@ -5622,7 +5622,7 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1314';
+  if(elH) elH.textContent = '1315';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -17011,7 +17011,10 @@ function glSesamEinzel(page){
       var fp = /^P(\d+)-/.exec(p.titel); if(fp) p.filmcode = 'P'+fp[1];                   // Oxygen: P436-
       p.titel = p.titel.replace(/^\d{3,}(?:-\d+)?\s+/,'').replace(/^P\d+-/,'').replace(/\s+\d{6,}$/,'').trim();
     }
-    if(p.rolle){ p.rolle = p.rolle.replace(/\s*[-+]\s*\d+\s*Takes?$/,'').trim(); }
+    // Build 1315 (Tim, 26.11.2026): Notiz hinter der Rolle auch klein geschrieben und mit Zusatz. Realfall Arena
+    // 2559/20261104 (13.11.): Grundgage "Torres", Takes "Torres - 1 take" -> zwei Gruppen, der Take-Teil landete
+    // am Vought-Rising-Termin desselben Tages. Vorher nur "- 2 Takes" am Zeilenende erkannt.
+    if(p.rolle){ p.rolle = p.rolle.replace(/\s*[-+]\s*\d+\s*takes?\b.*$/i,'').trim(); }
     posten.push(p);
   }
   r.posten = posten;
