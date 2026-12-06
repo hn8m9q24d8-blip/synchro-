@@ -5636,7 +5636,7 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1318';
+  if(elH) elH.textContent = '1321';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -9543,6 +9543,281 @@ function _schonGebuchterBeleg1318(d){
   if(isFinite(bn) && isFinite(ba) && Math.abs(bn - ba) > 0.01) return null;   // anderer Betrag: keine stille Ablage
   return ziel;
 }
+// ── Build 1319: Selbst-Bewertung (Schritt 2, Teil 1) ─────────────────────────────────────────
+// Sagt fuer einen unbestaetigten Beleg, ob die App ihn ohne Tims Blick buchen duerfte. Bucht nichts,
+// schreibt nichts. Freigabe nur, wenn ALLE Pruefungen bestehen; jede nicht bestandene liefert einen Grund.
+// Gemessen gegen die Soll-Liste des Pruefstands (soll.json, 192 von Tim bestaetigte Belege).
+// Tim 06.12.2026: Differenz zur Dispo -> "Zu pruefen" (nicht buchen und melden). Diese Grenze steht
+// in _SELBST_DIFFERENZ_ZU_TIM_1319; auf false gestellt wuerde eine Dispo-Differenz nicht mehr anhalten.
+var _SELBST_DIFFERENZ_ZU_TIM_1319 = true;
+
+function _selbstDispoVergleich1319(w, t){
+  // w: {grundgage, takes, take_gage, brutto, sonstige}; t: Termin. Dieselbe Logik wie dokMergeIntoTermin
+  // (Paket 1-10, Build 1167/1212, Komm.-Gage mit Mindestabrechnung), nur ohne zu schreiben.
+  var gg = _ggMitSonstige1312(w.grundgage, w.sonstige, t.kommgage);
+  var takes = parseInt(w.takes)||0, rate = parseFloat(w.take_gage)||0, brutto = parseFloat(w.brutto)||0;
+  var dT = parseInt(t.takes)||0, dR = parseFloat(t.rate)||0, dK = parseFloat(t.kommgage)||0;
+  var r = {takes:0, rate:0, komm:0, dispoLeer: !(dT || dK)};
+  var r10 = rate || dR;
+  var paket = gg > 0 && r10 > 0 && Math.abs(gg - (dK + 10*r10)) < 1.5;
+  var eff;
+  if(paket && brutto > 0){ var z = Math.round((brutto - gg) / r10); eff = z > 0 ? z + 10 : 10; }
+  else if(paket) eff = takes + 10; else eff = takes;
+  var gg1to10 = dK > 0 && dR > 0 && gg > 0 && Math.abs(gg - (dK + 10*dR)) < 1.0;
+  if(paket && dT > 0) r.takes = Math.max(dT, 10) - eff;
+  else if(dT > 0 && takes > 0 && dT !== takes) r.takes = (gg1to10 && Math.abs(takes + 10 - dT) < 2) ? 0 : dT - takes;
+  if(dR > 0 && rate > 0 && Math.abs(dR - rate) > 0.01) r.rate = Math.round((dR - rate)*100)/100;
+  var bill = dT > 0 && dT < 10 ? 10 : dT;
+  var mit10 = dK > 0 && dR > 0 ? Math.round((dK + bill*dR)*100)/100 : 0;
+  var ok = Math.abs(gg - dK) < 1.0 || gg1to10 || Math.abs(gg - mit10) < 1.0;
+  if(dK > 0 && gg > 0 && Math.abs(dK - gg) > 0.5 && !ok) r.komm = Math.round((dK - gg)*100)/100;
+  return r;
+}
+
+function _selbstStudioGleich1319(a, b){
+  function n(x){ return String(x||'').toLowerCase().replace(/gmbh|studios?|synchron|&|\bkg\b/g,'').replace(/[^a-z0-9]/g,''); }
+  var x = n(a), y = n(b);
+  if(!x || !y) return true;   // unbekannt: im Zweifel als gleich zaehlen (strenger)
+  return x.indexOf(y.slice(0,4))>=0 || y.indexOf(x.slice(0,4))>=0;
+}
+
+function _selbstBewertung1319(d){
+  var g = [], ok = [];
+  function nein(x){ g.push(x); }
+  try{
+    if(!d) return {auto:false, gruende:['kein Beleg']};
+    if(d.bestaetigt) return {auto:false, gruende:['schon bestätigt']};
+    if(d.typ!=='abrechn' && d.typ!=='monats_abrechn') return {auto:false, gruende:['kein Abrechnungsbeleg ('+(d.typ||'?')+')']};
+    var v2 = (typeof dbv2!=='undefined' && dbv2) ? dbv2 : {abrechnungen:[], abrechnung_termin_links:[]};
+    var T = {}; (db.termine||[]).forEach(function(t){ T[t.id]=t; });
+    var brutto = parseFloat(d.brutto)||0;
+    var istGvl = /\bgvl\b/i.test(String(d.studio||'')) || /^gvl\b/i.test(String(d.titel||''));
+    var istSH = !!(d.verbindlichkeit_monat || /studio\s*hamburg/i.test(String(d.studio||'')));
+
+    // 1. Format: Offline-Leser, keine Lese-Hinweise
+    if(!d._offlineGelesen) nein('nicht offline gelesen (KI oder Foto)'); else ok.push('Format');
+    // wie die Anzeige seit 1263: "Ausstellungsdatum nicht im Beleg" ist kein Pruefhinweis
+    var lh = (d._leseHinweise||[]).filter(function(h){ return String(h).indexOf('Ausstellungsdatum nicht im Beleg')<0; });
+    if(lh.length) nein('Lese-Hinweis: '+String(lh[0]).slice(0,90));
+
+    // 2. Betrag und Storno
+    if(!(brutto > 0)) nein(brutto < 0 ? 'Storno' : 'kein Brutto');
+
+    // 3. Doppelt? Nummer schon gebucht, Neufassung, Monats- neben Einzelgutschrift
+    var nr = String(d.gutschrift_nr||'').trim();
+    if(nr && v2.abrechnungen.some(function(a){ return a.beleg_nr===nr && a.pdf_datei_id!==d.id; })) nein('Nummer '+nr+' ist schon gebucht');
+    if(istSH){
+      var vm = d.verbindlichkeit_monat;
+      if(vm && v2.abrechnungen.some(function(a){ return String(a.klasse)==='4' && a._verbindlichkeit_monat===vm && a.pdf_datei_id!==d.id; }))
+        nein('Studio Hamburg: für '+vm+' gibt es schon eine Abrechnung (Korrektur)');
+    }
+
+    // 4. Drehtage
+    var teile = (d.sessions && d.sessions.length) ? d.sessions.map(function(s){
+        return {datum:s.datum, titel:s.titel, terminId:s.terminId, grundgage:s.grundgage, takes:s.takes, take_gage:s.take_gage, brutto:s.brutto_termin, sonstige:s.sonstige, _s:s};
+      }) : [{datum:d.datum, titel:d.titel, terminId:(d._keinTermin?null:d.terminId), grundgage:d.grundgage, takes:d.takes, take_gage:d.take_gage, brutto:d.brutto, sonstige:d.sonstige}];
+
+    if(istGvl && !(d.sessions && d.sessions.length)){
+      if(d.terminId && !d._keinTermin) nein('GVL mit Termin');
+      else ok.push('GVL ohne Termin');
+    } else {
+      // Summe der Drehtage = Beleg
+      if(d.sessions && d.sessions.length){
+        var su = d.sessions.reduce(function(x,s){ return x + (parseFloat(s.brutto_termin)||0); }, 0);
+        if(Math.abs(su - brutto) > 0.02) nein('Drehtage ergeben '+fmtEur(su)+', Beleg '+fmtEur(brutto));
+        else ok.push('Summe Drehtage');
+      }
+      var belegt = {};
+      teile.forEach(function(p){
+        var lbl = (p.datum ? p.datum.split('-').reverse().join('.') : '?') + (p.titel ? ' '+p.titel : '');
+        var t = p.terminId ? T[p.terminId] : null;
+        if(!t){ nein(lbl+': kein Termin'); return; }
+        if(belegt[t.id]) nein(lbl+': Termin doppelt im Beleg');
+        belegt[t.id] = true;
+        if(p.datum && t.datum !== p.datum) nein(lbl+': Termin an anderem Tag ('+t.datum+')');
+        if(p.titel && !_titelAehnlich(p.titel, t.titel||t.studio||'')) nein(lbl+': Titel weicht ab ('+(t.titel||'')+')');
+        // eindeutig: kein zweiter Termin am selben Tag mit passendem Titel
+        var zweite = (db.termine||[]).filter(function(x){ return x.id!==t.id && x.datum===t.datum && p.titel
+          && _selbstStudioGleich1319(x.studio, t.studio) && _titelAehnlich(p.titel, x.titel||''); });
+        if(zweite.length) nein(lbl+': mehrere passende Termine');
+        // schon abgerechnet? (Nachtrag, Korrektur, Monats- neben Einzel-GS)
+        var alt = v2.abrechnung_termin_links.filter(function(l){ return l.termin_id===t.id; })
+          .map(function(l){ return v2.abrechnungen.find(function(a){ return a.id===l.abrechnung_id; }); })
+          .filter(function(a){ return a && !a._ueberholt_durch && a.pdf_datei_id!==d.id; });
+        if(alt.length) nein(lbl+': Drehtag schon über '+(alt[0].beleg_nr||'anderen Beleg')+' abgerechnet');
+        // Rechenprobe des Drehtags
+        var gg = parseFloat(p.grundgage)||0, n = parseInt(p.takes)||0, rt = parseFloat(p.take_gage)||0, so = parseFloat(p.sonstige)||0, b = parseFloat(p.brutto)||0;
+        if(gg || n || rt){
+          var r1 = Math.abs(gg + n*rt + so - b) < 0.02, r2 = Math.abs(gg + so - b) < 0.02;
+          var r3 = n <= 10 && Math.abs(gg + 10*rt + so - b) < 0.02;   // Paket 1-10 als Grundgage + 10 x Rate gedruckt
+          if(!r1 && !r2 && !r3) nein(lbl+': Rechenprobe '+fmtEur(gg)+' + '+n+' × '+fmtEur(rt)+(so?' + '+fmtEur(so):'')+' ≠ '+fmtEur(b));
+        }
+        // Dispo
+        var v = _selbstDispoVergleich1319(p, t);
+        // Mindestabrechnung 1-10: unter 10 disponierten Takes zahlt das Studio Grundgage + 10 x Rate
+        // (Realfall TNT Super Cube 27.08.2025: 85 + 4 x 4,20 = 101,80 abgerechnet, spaeter storniert und mit 127 neu)
+        var _dT = parseInt(t.takes)||0, _dK = parseFloat(t.kommgage)||0, _dR = parseFloat(t.rate)||0;
+        // Nur fuer den Tarif mit Paket (TV 80/4,00 = 120, Streaming 85/4,20 = 127). Individuelle Saetze wie
+        // Interopa 200/10 rechnen ohne Mindestmenge (Daredevil 26.02.: 200 + 6 x 10 = 260, so bezahlt).
+        var _tarifPaket = (Math.abs(_dK-80)<0.01 && Math.abs(_dR-4)<0.01) || (Math.abs(_dK-85)<0.01 && Math.abs(_dR-4.2)<0.01);
+        if(!istSH && _tarifPaket && _dT > 0 && _dT < 10 && b > 0 && b < Math.round((_dK + 10*_dR)*100)/100 - 0.5)
+          nein(lbl+': unter der Mindestabrechnung ('+fmtEur(b)+' statt '+fmtEur(_dK + 10*_dR)+' für 1-10 Takes)');
+        if(!istSH && (parseFloat(t.kommgage)||0) > 0 && !gg && (n || rt))
+          nein(lbl+': keine Grundgage auf dem Beleg (Dispo '+fmtEur(parseFloat(t.kommgage))+')');
+        if(v.dispoLeer && (gg || n)) nein(lbl+': keine Dispo-Werte am Termin');
+        if(_SELBST_DIFFERENZ_ZU_TIM_1319 && (v.takes || v.rate || v.komm))
+          nein(lbl+': Differenz zur Dispo ('+[v.takes?'Takes '+v.takes:'', v.komm?'Gage '+fmtEur(v.komm):'', v.rate?'Rate '+fmtEur(v.rate):''].filter(Boolean).join(', ')+')');
+      });
+      if(!g.length) ok.push('Termine', 'Dispo');
+    }
+  }catch(e){ g.push('Prüfung fehlgeschlagen: '+e.message); }
+  return {auto: g.length===0, gruende:g, bestanden:ok};
+}
+
+// ── Build 1320: Selbst buchen per Knopf (Schritt 2, Teil 2) ─────────────────────────────────────
+// Tim 06.12.2026: ein Knopf in der Belegliste, "N eindeutige Belege buchen". Die App bucht nur Belege, die
+// _selbstBewertung1319 freigibt, nacheinander und auf genau dem Weg, den Tim antippen wuerde (gemessen im
+// Pruefstand gegen soll.json): Beleg mit Drehtagen -> dokBestaetigenMonat; Einzelbeleg -> "Oeffnen"
+// (dokPeekTermin) + Speichern (saveMergeChanges); GVL -> dokFooterBestaetigen. Vor jedem Beleg wird neu
+// bewertet (ein eben gebuchter Beleg kann den naechsten zum Nachtrag machen). Jede Buchung traegt
+// _selbst1320 an der dbv2-Abrechnung und laesst sich einzeln zuruecknehmen (_selbstZuruecknehmen1320).
+function _selbstKandidaten1320(){
+  return (db.dokumente||[]).filter(function(d){
+    return d && !d.bestaetigt && !d._selbstZurueck1320 && (d.typ==='abrechn'||d.typ==='monats_abrechn')
+      && d.brutto!=null && d.brutto!=='' && _selbstBewertung1319(d).auto;
+  });
+}
+function _selbstWarte1320(fn, ms){
+  return new Promise(function(res){
+    var t0 = Date.now();
+    (function poll(){ var ok=false; try{ ok = fn(); }catch(e){}
+      if(ok || Date.now()-t0 > (ms||8000)) return res(!!ok);
+      setTimeout(poll, 60); })();
+  });
+}
+function _selbstPause1320(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+var _selbstLaeuft1320 = false;
+
+async function _selbstBuchenAlle1320(ohneRueckfrage){
+  if(_selbstLaeuft1320) return {gebucht:[], uebersprungen:[]};
+  var kand = _selbstKandidaten1320();
+  if(!kand.length){ showToast('Kein eindeutiger Beleg offen'); return {gebucht:[], uebersprungen:[]}; }
+  if(!ohneRueckfrage && !confirm(kand.length+(kand.length===1?' eindeutigen Beleg':' eindeutige Belege')+' jetzt buchen?\n\nJede Buchung lässt sich danach einzeln zurücknehmen.')) return {gebucht:[], uebersprungen:[]};
+  _selbstLaeuft1320 = true;
+  var gebucht = [], ueber = [];
+  try{
+    for(var i=0;i<kand.length;i++){
+      var d = (db.dokumente||[]).find(function(x){ return x.id===kand[i].id; });
+      if(!d || d.bestaetigt){ continue; }
+      var bew = _selbstBewertung1319(d);
+      if(!bew.auto){ ueber.push({id:d.id, nr:d.gutschrift_nr||d.dateiname, grund:bew.gruende[0]}); continue; }
+      // Rueckweg vorbereiten: betroffene Termine so sichern, wie sie vor der Buchung sind
+      var tids = (d.sessions&&d.sessions.length) ? d.sessions.map(function(s){ return s.terminId; }) : [d._keinTermin?null:d.terminId];
+      var vorher = {};
+      tids.filter(Boolean).forEach(function(tid){ var t=(db.termine||[]).find(function(x){ return x.id===tid; }); if(t) vorher[tid]=JSON.parse(JSON.stringify(t)); });
+      var abVorher = ((dbv2&&dbv2.abrechnungen)||[]).map(function(a){ return a.id; });
+      var legVorher = (db.abrechnungen||[]).map(function(a){ return a.id; });
+      // wie beim Antippen: erst das Detail dieses Belegs oeffnen (dedit-Felder gehoeren dann zu ihm)
+      try{ dokDetailClose(); }catch(e){}
+      dokOpenDetail(d.id);
+      await _selbstWarte1320(function(){ return _dokCurrentId===d.id; }, 4000);
+      await _selbstPause1320(250);
+      var dokId = d.id;
+      if(d.sessions && d.sessions.length){
+        _dokCurrentId = dokId; dokBestaetigenMonat(dokId);
+      } else if(d._keinTermin || !d.terminId){
+        _dokCurrentId = dokId; dokFooterBestaetigen();
+      } else {
+        var tid = d.terminId;
+        dokPeekTermin(tid);
+        var offen = await _selbstWarte1320(function(){ return ctid===tid; }, 5000);
+        if(!offen){ ueber.push({id:dokId, nr:d.gutschrift_nr, grund:'Termin ließ sich nicht öffnen'}); continue; }
+        await _selbstPause1320(200);
+        saveMergeChanges();
+      }
+      await _selbstPause1320(500);
+      d = (db.dokumente||[]).find(function(x){ return x.id===dokId; });
+      var neu = ((dbv2&&dbv2.abrechnungen)||[]).filter(function(a){ return a.pdf_datei_id===dokId && abVorher.indexOf(a.id)<0; });
+      if(!d || !d.bestaetigt || !neu.length){ ueber.push({id:dokId, nr:(d&&d.gutschrift_nr)||'', grund:'Buchung nicht zustande gekommen'}); continue; }
+      var am = new Date().toISOString();
+      neu.forEach(function(a){ a._selbst1320 = {am:am, bestanden:bew.bestanden}; });
+      d._selbstGebucht1320 = {am:am, termineVorher:vorher, abrechnungen:neu.map(function(a){ return a.id; }),
+        legacy:(db.abrechnungen||[]).filter(function(a){ return legVorher.indexOf(a.id)<0; }).map(function(a){ return a.id; })};
+      gebucht.push({id:dokId, nr:d.gutschrift_nr||d.dateiname, brutto:d.brutto});
+      if(typeof v2Save==='function') v2Save();
+      save(db);
+    }
+  } finally {
+    _selbstLaeuft1320 = false;
+    try{ dokDetailClose(); }catch(e){}
+    try{ var dp=document.getElementById('detail-panel'); if(dp) dp.classList.remove('open'); ctid=null; }catch(e){}
+    try{ switchView('dokumente'); }catch(e){}
+    rDokumente();
+  }
+  showToast('✓ '+gebucht.length+' selbst gebucht'+(ueber.length?' · '+ueber.length+' zu prüfen':''));
+  return {gebucht:gebucht, uebersprungen:ueber};
+}
+
+function _selbstZuruecknehmen1320(dokId, ohneRueckfrage){
+  var d = (db.dokumente||[]).find(function(x){ return x.id===dokId; });
+  if(!d || !d._selbstGebucht1320) return false;
+  if(!ohneRueckfrage && !confirm('Selbst-Buchung von '+(d.gutschrift_nr||d.dateiname||'diesem Beleg')+' zurücknehmen?\n\nDer Beleg kommt zurück in die offenen Belege, die Termine stehen wieder wie vorher.')) return false;
+  var info = d._selbstGebucht1320;
+  var ids = (dbv2.abrechnungen||[]).filter(function(a){ return a.pdf_datei_id===dokId || (info.abrechnungen||[]).indexOf(a.id)>=0; }).map(function(a){ return a.id; });
+  dbv2.abrechnungen = dbv2.abrechnungen.filter(function(a){ return ids.indexOf(a.id)<0; });
+  dbv2.abrechnung_termin_links = (dbv2.abrechnung_termin_links||[]).filter(function(l){ return ids.indexOf(l.abrechnung_id)<0; });
+  if(db.abrechnungen && info.legacy) db.abrechnungen = db.abrechnungen.filter(function(a){ return info.legacy.indexOf(a.id)<0; });
+  Object.keys(info.termineVorher||{}).forEach(function(tid){
+    var t = (db.termine||[]).find(function(x){ return x.id===tid; });
+    if(!t) return;
+    var alt = info.termineVorher[tid];
+    Object.keys(t).forEach(function(k){ delete t[k]; });
+    Object.keys(alt).forEach(function(k){ t[k] = alt[k]; });
+  });
+  d.bestaetigt = false; d.awaitConfirm = true; d._selbstZurueck1320 = true;
+  delete d._pendingDelete; delete d._selbstGebucht1320;
+  (d.sessions||[]).forEach(function(s){ delete s._done; });
+  if(typeof v2Save==='function') v2Save();
+  save(db);
+  try{ rDokumente(); rTermine(); }catch(e){}
+  if(!ohneRueckfrage) showToast('Zurückgenommen, Beleg wieder offen');
+  return true;
+}
+
+function _selbstBannerHtml1320(){
+  try{
+    var n = _selbstKandidaten1320().length;
+    var heute = new Date().toISOString().slice(0,10);
+    var gebucht = (db.dokumente||[]).filter(function(d){ return d._selbstGebucht1320; });
+    var h = '';
+    if(n) h += '<div style="margin-bottom:10px;padding:12px 14px;background:#e8efe6;border:1.5px solid #cfd8cc;border-radius:12px">'
+      + '<div style="font-size:13px;font-weight:700;color:#201E1A;margin-bottom:8px">'+n+(n===1?' Beleg ist eindeutig':' Belege sind eindeutig')+'</div>'
+      + '<button type="button" onclick="_selbstBuchenAlle1320()" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">✓ '+(n===1?'Eindeutigen Beleg buchen':n+' eindeutige Belege buchen')+'</button>'
+      + '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Termin, Rechenprobe und Dispo passen. Alles andere bleibt bei dir.</div>'
+      + '</div>';
+    var neu = gebucht.filter(function(d){ return String(d._selbstGebucht1320.am||'').slice(0,10)===heute; });
+    if(neu.length) h += '<div style="margin-bottom:10px;padding:10px 14px;background:var(--card);border:1px solid var(--hair);border-radius:12px;font-size:12px;color:var(--ink2)">'
+      + '<b>Heute selbst gebucht: '+neu.length+'</b><br>'
+      + neu.map(function(d){ return esc(d.gutschrift_nr||d.dateiname||'')+' · '+fmtEur(parseFloat(d.brutto)||0)
+          + ' <span onclick="_selbstZuruecknehmen1320(\''+d.id+'\')" style="color:var(--ai);font-weight:700;cursor:pointer;touch-action:manipulation">Zurücknehmen</span>'; }).join('<br>')
+      + '</div>';
+    return h;
+  }catch(e){ return ''; }
+}
+
+// Build 1321: "Zu pruefen" in der Belegliste (Schritt 2, Teil 3). Je unbestaetigtem, gelesenem Abrechnungsbeleg
+// der erste Grund aus _selbstBewertung1319, bei eindeutigen ein kurzes "eindeutig"; selbst gebuchte tragen "selbst gebucht".
+function _selbstListenZeile1321(d){
+  try{
+    if(!d || (d.typ!=='abrechn' && d.typ!=='monats_abrechn')) return '';
+    if(d.bestaetigt) return d._selbstGebucht1320 ? '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">selbst gebucht</div>' : '';
+    if(d.brutto==null || d.brutto==='') return '';
+    var b = _selbstBewertung1319(d);
+    if(b.auto) return '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">eindeutig</div>';
+    return '<div style="font-size:10.5px;color:#8a6a3f;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Zu prüfen: '+esc(String(b.gruende[0]||'').replace(/^[0-9.?]+ [^:]*: /,''))+(b.gruende.length>1?' (+'+(b.gruende.length-1)+')':'')+'</div>';
+  }catch(e){ return ''; }
+}
+
 function _pdfAblegen1318(neuId, zielId){
   var n = (db.dokumente||[]).find(function(x){ return x.id===neuId; });
   var z = (db.dokumente||[]).find(function(x){ return x.id===zielId; });
@@ -15497,12 +15772,13 @@ function rDokumente(){
       +'</div>'
       +'<div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(d.beschr||d.dateiname||'Dokument')+'</div>'
       +'<div style="font-size:11px;color:var(--ink3)">'+(d.datum?fd(d.datum):'kein Datum')+(d.studio?' · '+esc(d.studio):'')+'</div>'
+      +_selbstListenZeile1321(d)
       +'</div>'
       +'<div style="font-size:18px;color:#ddd;flex-shrink:0">›</div>'
       +'</div>';
   });
 
-  el.innerHTML = _archivToggleHtml + html;
+  el.innerHTML = _selbstBannerHtml1320() + _archivToggleHtml + html;   // Build 1320
 }
 
 function dokGotFiles(inp){
@@ -21160,6 +21436,29 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
         + '<b>'+esc(d.gutschrift_nr)+' ist schon gebucht</b> (Beleg „'+esc(_zb1318.dateiname||'ohne Datei')+'“). '
         + 'Ist das eine neue Fassung, etwa neu ausgestellt oder korrigiert bei gleichem Betrag, lege das PDF dort ab. Die Buchung bleibt, wie sie ist.'
         + '<button type="button" onclick="_pdfAblegen1318(\''+d.id+'\',\''+_zb1318.id+'\')" style="display:block;width:100%;margin-top:9px;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation">PDF beim gebuchten Beleg ablegen</button>'
+        + '</div>' + body;
+    }
+  }catch(e){}
+  // Build 1319: Selbst-Pruefung sichtbar (Schritt 2, Teil 1). Bucht nichts, sagt nur, ob die App diesen Beleg
+  // selbst buchen wuerde und warum nicht. Erst nach dem Lesen (typ gesetzt, Werte da).
+  try{
+    if(d && !d.bestaetigt && (d.typ==='abrechn'||d.typ==='monats_abrechn') && (d.brutto!=null && d.brutto!=='')){
+      var _sb1319 = _selbstBewertung1319(d);
+      body = '<div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:'+(_sb1319.auto?'#e8efe6':'#f6ead9')+';font-size:12.5px;line-height:1.45;color:#201E1A">'
+        + (_sb1319.auto
+            ? '<b>Würde ich selbst buchen.</b> Format, Termin, Rechenprobe und Dispo passen.'
+            : '<b>Zu prüfen:</b><br>' + _sb1319.gruende.slice(0,4).map(function(x){ return esc(x); }).join('<br>')
+              + (_sb1319.gruende.length > 4 ? '<br><span style="opacity:.75">…und '+(_sb1319.gruende.length-4)+' weitere</span>' : ''))
+        + '<div style="font-size:10.5px;opacity:.6;margin-top:3px">Selbst-Prüfung, noch ohne automatische Buchung</div>'
+        + '</div>' + body;
+    }
+  }catch(e){}
+  // Build 1320: selbst gebuchter Beleg -> Hinweis und Rueckweg
+  try{
+    if(d && d.bestaetigt && d._selbstGebucht1320){
+      body = '<div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#e8efe6;font-size:12.5px;line-height:1.45;color:#201E1A">'
+        + '<b>Von der App selbst gebucht</b> am '+fd(String(d._selbstGebucht1320.am||'').slice(0,10))+'.'
+        + '<button type="button" onclick="_selbstZuruecknehmen1320(\''+d.id+'\');dokDetailClose()" style="display:block;width:100%;margin-top:8px;background:#fff;color:var(--ai);border:1.5px solid #cfd8cc;border-radius:8px;padding:9px;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation">Buchung zurücknehmen</button>'
         + '</div>' + body;
     }
   }catch(e){}
