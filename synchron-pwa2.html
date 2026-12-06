@@ -1960,6 +1960,7 @@ function save(d){
   if(slim.dokumente) slim.dokumente.forEach(function(dok){
     if(!dok.bestaetigt && dok.dataURL) dok.dataURL = null;
   });
+  try{ if(typeof _pdfSichern1323==='function') _pdfSichern1323(); }catch(e){}   // Build 1323: PDFs offener Belege in IndexedDB
   try {
     localStorage.setItem(DBK, JSON.stringify(slim));
   } catch(e) {
@@ -5636,7 +5637,7 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1321';
+  if(elH) elH.textContent = '1323';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -9775,6 +9776,7 @@ function _selbstZuruecknehmen1320(dokId, ohneRueckfrage){
     Object.keys(alt).forEach(function(k){ t[k] = alt[k]; });
   });
   d.bestaetigt = false; d.awaitConfirm = true; d._selbstZurueck1320 = true;
+  _pdfIdbAlle1323().then(function(alle){ var e = alle.find(function(x){ return x.id===dokId; }); if(e && e.rec && e.rec.dataURL && !d.dataURL){ d.dataURL = e.rec.dataURL; try{ rDokumente(); }catch(_){} } });   // Build 1323
   delete d._pendingDelete; delete d._selbstGebucht1320;
   (d.sessions||[]).forEach(function(s){ delete s._done; });
   if(typeof v2Save==='function') v2Save();
@@ -9790,6 +9792,24 @@ function _selbstBannerHtml1320(){
     var heute = new Date().toISOString().slice(0,10);
     var gebucht = (db.dokumente||[]).filter(function(d){ return d._selbstGebucht1320; });
     var h = '';
+    // Build 1322: ungelesene Belege zuerst lesen (lokal), dann buchen; waehrend des Laufs Fortschritt
+    var _st = (typeof _selbstLeseStand1322!=='undefined') ? _selbstLeseStand1322 : null;
+    var _ung = (typeof _selbstUngelesen1322==='function') ? _selbstUngelesen1322().length : 0;
+    if(_st){
+      h += '<div style="margin-bottom:10px;padding:12px 14px;background:var(--card);border:1.5px solid var(--hair);border-radius:12px">'
+        + '<div style="font-size:13px;font-weight:700;color:#201E1A;margin-bottom:8px">Lese '+_st.i+' von '+_st.n+' …</div>'
+        + '<div style="height:6px;background:var(--hair);border-radius:3px;overflow:hidden"><div style="width:'+Math.round(100*_st.i/_st.n)+'%;height:100%;background:var(--accent)"></div></div>'
+        + '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Danach bucht die App die eindeutigen Belege.</div></div>';
+      n = 0;
+    } else if(_ung){
+      h += '<div style="margin-bottom:10px;padding:12px 14px;background:#e8efe6;border:1.5px solid #cfd8cc;border-radius:12px">'
+        + '<div style="font-size:13px;font-weight:700;color:#201E1A;margin-bottom:2px">'+_ung+(_ung===1?' Beleg noch nicht gelesen':' Belege noch nicht gelesen')+(n?' · '+n+' eindeutig':'')+'</div>'
+        + '<div style="font-size:11px;color:var(--ink3);margin-bottom:8px">Ausgaben und Dispos bleiben außen vor.</div>'
+        + '<button type="button" onclick="_selbstLesenUndBuchen1322()" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">Lesen und eindeutige buchen</button>'
+        + '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Liest ohne KI. Bucht nur, wo Termin, Rechenprobe und Dispo passen.</div>'
+        + '</div>';
+      n = 0;
+    }
     if(n) h += '<div style="margin-bottom:10px;padding:12px 14px;background:#e8efe6;border:1.5px solid #cfd8cc;border-radius:12px">'
       + '<div style="font-size:13px;font-weight:700;color:#201E1A;margin-bottom:8px">'+n+(n===1?' Beleg ist eindeutig':' Belege sind eindeutig')+'</div>'
       + '<button type="button" onclick="_selbstBuchenAlle1320()" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">✓ '+(n===1?'Eindeutigen Beleg buchen':n+' eindeutige Belege buchen')+'</button>'
@@ -9818,11 +9838,289 @@ function _selbstListenZeile1321(d){
   }catch(e){ return ''; }
 }
 
-function _pdfAblegen1318(neuId, zielId){
+// ── Build 1322: erst lesen, dann eindeutige buchen (ein Knopf) ──────────────────────────────────
+// Tim 06.12.2026: hochgeladene Belege waren noch ungelesen ("kein Datum"), der Knopf aus 1320 zaehlte sie
+// nicht. Jetzt liest derselbe Knopf vorher alle ungelesenen PDFs, NUR lokal (dokAnalyseDoc mit key=null:
+// unbekannte Formate gehen nicht zur KI, sie bleiben ungelesen und werden als _lokalNichtLesbar1322
+// gemerkt). Ausgaben und Dispos bleiben bewusst draussen (Tim: "auslassen erstmal").
+// Danach _selbstBuchenAlle1320 wie bisher (bewertet und bucht nur Eindeutiges).
+var _selbstLeseStand1322 = null;   // {i, n} waehrend des Lesens, fuer die Anzeige in der Belegliste
+
+function _selbstUngelesen1322(){
+  return (db.dokumente||[]).filter(function(d){
+    if(!d || d.bestaetigt || d._lokalNichtLesbar1322 || !d.dataURL) return false;
+    var pdf = d.mime==='application/pdf' || /\.pdf$/i.test(String(d.dateiname||''));
+    if(!pdf) return false;
+    if(d.typ && ['offen','abrechn','monats_abrechn'].indexOf(d.typ) < 0) return false;   // Ausgabe, Dispo, Sonstiges
+    if(d._offlineGelesen || d._kiAnalysiert) return false;
+    return d.brutto==null || d.brutto==='';
+  });
+}
+
+async function _selbstLesenUndBuchen1322(ohneRueckfrage){
+  if(_selbstLaeuft1320 || _selbstLeseStand1322) return null;
+  var offen = _selbstUngelesen1322();
+  var nEind = _selbstKandidaten1320().length;
+  if(!offen.length && !nEind){ showToast('Nichts zu lesen oder zu buchen'); return null; }
+  if(!ohneRueckfrage && !confirm((offen.length ? offen.length+(offen.length===1?' Beleg':' Belege')+' lokal lesen und danach ' : '')
+      + 'eindeutige Belege buchen?\n\nGelesen wird ohne KI. Jede Buchung lässt sich einzeln zurücknehmen.')) return null;
+  var gelesen = 0, nichtLesbar = [];
+  try{
+    for(var i=0;i<offen.length;i++){
+      _selbstLeseStand1322 = {i:i+1, n:offen.length};
+      try{ rDokumente(); }catch(e){}
+      var d = offen[i];
+      if(!(db.dokumente||[]).some(function(x){ return x.id===d.id; })) continue;   // durch Split ersetzt
+      await new Promise(function(res){
+        var fertig = false, t = setTimeout(function(){ if(!fertig){ fertig = true; res(); } }, 60000);
+        try{ dokAnalyseDoc(d, null, function(){ if(!fertig){ fertig = true; clearTimeout(t); res(); } }); }
+        catch(e){ console.warn('[1322] lesen:', e); if(!fertig){ fertig = true; clearTimeout(t); res(); } }
+      });
+      if(d._offlineGelesen && d.brutto!=null && d.brutto!=='') gelesen++;
+      else { d._lokalNichtLesbar1322 = true; nichtLesbar.push(d.dateiname||d.id); }
+      save(db);
+    }
+  } finally {
+    _selbstLeseStand1322 = null;
+  }
+  var r = await _selbstBuchenAlle1320(true);
+  var txt = (offen.length ? gelesen+' gelesen · ' : '') + ((r&&r.gebucht.length)||0)+' selbst gebucht'
+    + (nichtLesbar.length ? ' · '+nichtLesbar.length+' nicht lokal lesbar' : '');
+  showToast('✓ '+txt);
+  try{ rDokumente(); }catch(e){}
+  return {gelesen:gelesen, nichtLesbar:nichtLesbar, gebucht:(r&&r.gebucht)||[], uebersprungen:(r&&r.uebersprungen)||[]};
+}
+
+// ── Build 1323: Kein PDF verschwindet aus der Pipeline, kein gebuchter Beleg taucht wieder auf ──
+// Tim 06.12.2026. Befunde (verifiziert gegen Backup 06.12. 12:38 und Code 1322):
+//  (1) save() (Z. ~1961) schreibt PDFs unbestaetigter Belege nie in localStorage. Nach Neuladen/Neustart
+//      (neuer Build, iOS beendet die App) sind sie weg; der Beleg steht noch da, das PDF nicht.
+//  (2) Der Ordner-Scan (dokGotFilesFolder) zaehlt einen unbestaetigten Beleg mit Auto-Termin als
+//      "bekannt" (d.terminId). Ohne PDF bot er die Datei daher nie wieder an.
+//  (3) importedFiles bekommt einen Namen nur mit Termin (_archiveDateiname, Start-Migration). Gebuchte
+//      Belege ohne Termin (GVL, Netflix, Eigenrechnung ohne Termin) sind nur ueber den Beleg selbst
+//      gesperrt; verschwindet der Eintrag, kaeme die Datei wieder.
+//  (4) Dieselbe Abrechnung unter anderem Dateinamen (FRIDGE 10/2026 neu, SH "10-2026.pdf") erschien als
+//      neuer offener Beleg.
+// Loesung: (1) PDFs unbestaetigter Belege zusaetzlich in IndexedDB ('synchron_pdf'), beim Start zurueck.
+// (2) Scan zaehlt einen unbestaetigten Beleg nur als bekannt, wenn sein PDF noch da ist. (3) Jeder
+// gebuchte Beleg (dbv2) und jede bestaetigte Ausgabe steht in importedFiles. (4) Nach dem Lesen wird ein
+// Beleg, der inhaltlich schon gebucht ist (gleiche Nummer und gleicher Betrag, bei Studio Hamburg gleicher
+// Monat und Betrag), still beim gebuchten Beleg abgelegt.
+var _PDF1323 = {db:null, gesichert:{}, bereit:null, waisen:[]};
+
+function _pdfIdbOeffnen1323(){
+  if(_PDF1323.bereit) return _PDF1323.bereit;
+  _PDF1323.bereit = new Promise(function(res){
+    try{
+      if(typeof indexedDB==='undefined'){ res(null); return; }
+      var r = indexedDB.open('synchron_pdf', 1);
+      r.onupgradeneeded = function(e){ var x = e.target.result; if(!x.objectStoreNames.contains('pdf')) x.createObjectStore('pdf'); };
+      r.onsuccess = function(e){ _PDF1323.db = e.target.result; res(_PDF1323.db); };
+      r.onerror = function(){ res(null); };
+      r.onblocked = function(){ res(null); };
+    }catch(e){ res(null); }
+  });
+  return _PDF1323.bereit;
+}
+function _pdfIdbTx1323(modus, fn){
+  return _pdfIdbOeffnen1323().then(function(x){
+    if(!x) return null;
+    return new Promise(function(res){
+      try{
+        var tx = x.transaction('pdf', modus), st = tx.objectStore('pdf'), out = fn(st);
+        tx.oncomplete = function(){ res(out && out.result!==undefined ? out.result : true); };
+        tx.onerror = function(){ res(null); }; tx.onabort = function(){ res(null); };
+      }catch(e){ res(null); }
+    });
+  });
+}
+function _pdfIdbAlle1323(){
+  return _pdfIdbOeffnen1323().then(function(x){
+    if(!x) return [];
+    return new Promise(function(res){
+      try{
+        var out = [], st = x.transaction('pdf','readonly').objectStore('pdf'), c = st.openCursor();
+        c.onsuccess = function(e){ var cur = e.target.result; if(cur){ out.push({id:cur.key, rec:cur.value}); cur.continue(); } else res(out); };
+        c.onerror = function(){ res(out); };
+      }catch(e){ res([]); }
+    });
+  });
+}
+function _pdfIdbLoeschen1323(id){
+  delete _PDF1323.gesichert[id];
+  return _pdfIdbTx1323('readwrite', function(st){ return st.delete(id); });
+}
+// Braucht ein unbestaetigter Teilbeleg dieses PDF noch (Split, Build 726)?
+function _pdfNochGebraucht1323(d){
+  return (db.dokumente||[]).some(function(x){ return x.id!==d.id && x._splitFromPdf===d.id && !x.bestaetigt; });
+}
+// Aus save() aufgerufen: neue PDFs sichern, erledigte entfernen. Laeuft im Hintergrund, blockiert nichts.
+function _pdfSichern1323(){
+  try{
+    (db.dokumente||[]).forEach(function(d){
+      if(!d || !d.id || !d.dataURL) return;
+      var behalten = !d.bestaetigt || _pdfNochGebraucht1323(d);
+      if(!behalten) return;
+      var k = d.dataURL.length + '|' + (d.dateiname||'');
+      if(_PDF1323.gesichert[d.id] === k) return;
+      _PDF1323.gesichert[d.id] = k;
+      var rec = {dataURL:d.dataURL, mime:d.mime||null, dateiname:d.dateiname||null, am:new Date().toISOString()};
+      _pdfIdbTx1323('readwrite', function(st){ return st.put(rec, d.id); });
+    });
+    // Erledigt: Beleg bestaetigt, kein offener Teilbeleg braucht es, nicht selbst gebucht (Rueckweg 1320)
+    Object.keys(_PDF1323.gesichert).forEach(function(id){
+      var d = (db.dokumente||[]).find(function(x){ return x.id===id; });
+      if(d && d.bestaetigt && !_pdfNochGebraucht1323(d) && !d._selbstGebucht1320) _pdfIdbLoeschen1323(id);
+    });
+  }catch(e){ console.warn('[1323] sichern:', e); }
+}
+// Bewusstes Loeschen eines Belegs: gesichertes PDF mitnehmen
+function _pdfVerwerfen1323(id, name){
+  if(id) _pdfIdbLoeschen1323(id);
+  // fruehere Fassungen derselben Datei (beim erneuten Einlesen ersetzte Belege) gleich mitnehmen
+  if(name) _pdfIdbAlle1323().then(function(alle){
+    alle.forEach(function(e){
+      if(e.id!==id && e.rec && e.rec.dateiname===name && !(db.dokumente||[]).some(function(x){ return x.id===e.id; })) _pdfIdbLoeschen1323(e.id);
+    });
+  });
+}
+
+// Beim Start: PDFs offener Belege zurueckholen; Waisen (PDF ohne Beleg) merken
+function _pdfWiederherstellen1323(){
+  return _pdfIdbAlle1323().then(function(alle){
+    var zurueck = 0, waisen = [];
+    alle.forEach(function(e){
+      var d = (db.dokumente||[]).find(function(x){ return x.id===e.id; });
+      if(d){
+        _PDF1323.gesichert[d.id] = (e.rec.dataURL||'').length + '|' + (d.dateiname||'');
+        // offen oder von offenen Teilbelegen gebraucht: zurueck in den Speicher (selbst gebuchte erst beim Zuruecknehmen)
+        if(!d.dataURL && e.rec && e.rec.dataURL && (!d.bestaetigt || _pdfNochGebraucht1323(d))){
+          d.dataURL = e.rec.dataURL; if(!d.mime && e.rec.mime) d.mime = e.rec.mime; zurueck++;
+        }
+        return;
+      }
+      var nm = e.rec && e.rec.dateiname;
+      var erledigt = nm && ((db.importedFiles||[]).indexOf(nm)>=0
+        || (db.dokumente||[]).some(function(x){ return x.dateiname===nm || (x._fruehereDateinamen||[]).indexOf(nm)>=0; }));
+      if(erledigt) _pdfIdbLoeschen1323(e.id);
+      else waisen.push({id:e.id, dateiname:nm, am:(e.rec && e.rec.am)||''});
+    });
+    // je Dateiname nur die neueste Fassung anbieten, aeltere gehoeren dazu
+    var jeName = {};
+    waisen.forEach(function(w){ var k = w.dateiname||w.id; if(!jeName[k] || w.am > jeName[k].am) jeName[k] = {id:w.id, dateiname:w.dateiname, am:w.am, alle:[]}; });
+    waisen.forEach(function(w){ jeName[w.dateiname||w.id].alle.push(w.id); });
+    waisen = Object.keys(jeName).map(function(k){ return jeName[k]; });
+    _PDF1323.waisen = waisen;
+    if(zurueck || waisen.length){ try{ rDokumente(); }catch(e){} }
+    return {zurueck:zurueck, waisen:waisen.length};
+  });
+}
+// Waise wieder als offenen Beleg anlegen (Knopf in der Belegliste)
+function _pdfWaiseHolen1323(id){
+  return _pdfIdbAlle1323().then(function(alle){
+    var e = alle.find(function(x){ return x.id===id; }); if(!e) return;
+    if(!(db.dokumente||[]).some(function(x){ return x.id===id; })){
+      db.dokumente.push({id:id, dateiname:e.rec.dateiname||'Dokument', mime:e.rec.mime||'application/pdf', dataURL:e.rec.dataURL,
+        typ:null, addedAt:new Date().toISOString(), beschr:null, datum:null, studio:null, terminId:null, ausgabeId:null, _wiederhergestellt1323:true});
+    }
+    var w0 = _PDF1323.waisen.find(function(w){ return w.id===id; });
+    ((w0 && w0.alle) || []).forEach(function(x){ if(x!==id) _pdfIdbLoeschen1323(x); });   // aeltere Fassungen derselben Datei
+    _PDF1323.waisen = _PDF1323.waisen.filter(function(w){ return w.id!==id; });
+    save(db); rDokumente(); showToast('Wieder in der Belegliste');
+  });
+}
+function _pdfWaiseVerwerfen1323(id){
+  var w0 = (_PDF1323.waisen||[]).find(function(w){ return w.id===id; });
+  ((w0 && w0.alle) || [id]).forEach(function(x){ _pdfIdbLoeschen1323(x); });
+  _PDF1323.waisen = _PDF1323.waisen.filter(function(w){ return w.id!==id; });
+  rDokumente();
+}
+function _pdfWaisenHtml1323(){
+  try{
+    if(!_PDF1323.waisen || !_PDF1323.waisen.length) return '';
+    return '<div style="margin-bottom:10px;padding:10px 14px;background:var(--orange2);border:1px solid var(--orange);border-radius:12px;font-size:12px;color:#5c4a2e">'
+      + '<b>'+_PDF1323.waisen.length+(_PDF1323.waisen.length===1?' gesichertes PDF ohne Beleg':' gesicherte PDFs ohne Beleg')+'</b> (nie bestätigt)<br>'
+      + _PDF1323.waisen.map(function(w){ return esc(w.dateiname||'Dokument')
+          + ' <span onclick="_pdfWaiseHolen1323(\''+w.id+'\')" style="color:var(--ai);font-weight:700;cursor:pointer;touch-action:manipulation">Zurückholen</span>'
+          + ' · <span onclick="_pdfWaiseVerwerfen1323(\''+w.id+'\')" style="color:var(--ink3);cursor:pointer;touch-action:manipulation">Verwerfen</span>'; }).join('<br>')
+      + '</div>';
+  }catch(e){ return ''; }
+}
+
+// (2) Hat dieser Beleg sein PDF noch (eigenes oder ueber den Split-Ursprung)?
+function _dokHatPdf1323(d){
+  if(!d) return false;
+  if(d.dataURL) return true;
+  if(d._splitFromPdf){ var p = (db.dokumente||[]).find(function(x){ return x.id===d._splitFromPdf; }); return !!(p && p.dataURL); }
+  return false;
+}
+
+// (3) Gebuchte Belege und bestaetigte Ausgaben immer in importedFiles
+function _importedFilesGebucht1323(){
+  try{
+    if(!db.importedFiles) db.importedFiles = [];
+    var gebuchtIds = {};
+    ((typeof dbv2!=='undefined' && dbv2 && dbv2.abrechnungen)||[]).forEach(function(a){ if(a.pdf_datei_id) gebuchtIds[a.pdf_datei_id] = true; });
+    var neu = 0;
+    (db.dokumente||[]).forEach(function(d){
+      if(!d.bestaetigt) return;
+      if(!(gebuchtIds[d.id] || (d.typ==='ausgabe' && d.ausgabeId))) return;
+      [d.dateiname].concat(d._fruehereDateinamen||[]).forEach(function(nm){
+        if(nm && db.importedFiles.indexOf(nm) < 0){ db.importedFiles.push(nm); neu++; }
+      });
+    });
+    return neu;
+  }catch(e){ console.warn('[1323] importedFiles:', e); return 0; }
+}
+
+// (4) Inhaltlich schon gebucht?
+function _schonGebuchtSH1323(d){
+  if(!d || !d.verbindlichkeit_monat || typeof dbv2==='undefined' || !dbv2) return null;
+  var b = parseFloat(d.brutto); if(!isFinite(b)) return null;
+  var a = (dbv2.abrechnungen||[]).find(function(x){
+    return String(x.klasse)==='4' && x._verbindlichkeit_monat===d.verbindlichkeit_monat && !x._ueberholt_durch
+      && x.pdf_datei_id && x.pdf_datei_id!==d.id && Math.abs((parseFloat(x.brutto)||0) - b) <= 0.01;
+  });
+  if(!a) return null;
+  var ziel = (db.dokumente||[]).find(function(x){ return x.id===a.pdf_datei_id; });
+  return (ziel && ziel.id!==d.id) ? ziel : null;
+}
+function _dublettenAblegen1323(){
+  var n = 0;
+  try{
+    (db.dokumente||[]).slice().forEach(function(d){
+      if(!d || d.bestaetigt || (d.typ!=='abrechn' && d.typ!=='monats_abrechn')) return;
+      if(d.brutto==null || d.brutto==='') return;
+      var z = _schonGebuchterBeleg1318(d) || _schonGebuchtSH1323(d);
+      if(!z) return;
+      _pdfAblegen1318(d.id, z.id, true);
+      n++;
+    });
+  }catch(e){ console.warn('[1323] Dubletten:', e); }
+  if(n) showToast(n===1 ? 'Schon gebucht: PDF beim gebuchten Beleg abgelegt' : n+' schon gebuchte Belege abgelegt');
+  return n;
+}
+
+// Lesen: nach jedem Lesevorgang schon gebuchte Inhalte ablegen (alle Lesewege laufen ueber dokAnalyseDoc)
+var _dokAnalyseDocVor1323 = dokAnalyseDoc;
+dokAnalyseDoc = function(d, key, cb){
+  return _dokAnalyseDocVor1323(d, key, function(){
+    try{ if(!(d && d._neuLesen1310)) _dublettenAblegen1323(); }catch(e){}
+    if(cb) return cb.apply(this, arguments);
+  });
+};
+// Start: PDFs offener Belege zurueckholen, gebuchte Dateinamen sperren
+setTimeout(function(){
+  try{ var n = _importedFilesGebucht1323(); if(n) save(db); }catch(e){}
+  _pdfWiederherstellen1323().then(function(){ try{ _pdfSichern1323(); }catch(e){} });
+}, 400);
+
+function _pdfAblegen1318(neuId, zielId, still){   // Build 1323: still = ohne Rueckfrage (schon gebuchter Inhalt)
   var n = (db.dokumente||[]).find(function(x){ return x.id===neuId; });
   var z = (db.dokumente||[]).find(function(x){ return x.id===zielId; });
   if(!n || !z) return;
-  if(!confirm('PDF „'+(n.dateiname||'')+'“ beim gebuchten Beleg '+(z.gutschrift_nr||'')+' ablegen?\n\nDie Buchung bleibt unverändert.')) return;
+  if(!still && !confirm('PDF „'+(n.dateiname||'')+'“ beim gebuchten Beleg '+(z.gutschrift_nr||'')+' ablegen?\n\nDie Buchung bleibt unverändert.')) return;
   var alt = z.dateiname;
   if(n.dataURL){ z.dataURL = n.dataURL; z.mime = n.mime || z.mime; z.thumb = n.thumb || null; delete z._stubAfterDeleteAll; }
   if(n.dateiname){ z.dateiname = n.dateiname; z._fruehereDateinamen = (z._fruehereDateinamen||[]).concat(alt?[alt]:[]); }
@@ -9830,7 +10128,9 @@ function _pdfAblegen1318(neuId, zielId){
   [alt, n.dateiname].forEach(function(nm){ if(nm && db.importedFiles.indexOf(nm) < 0) db.importedFiles.push(nm); });
   (db.termine||[]).forEach(function(t){ if(alt && t.abrechn_dateiname === alt) t.abrechn_dateiname = n.dateiname; });
   db.dokumente = db.dokumente.filter(function(x){ return x.id !== n.id; });
+  _pdfVerwerfen1323(n.id, n.dateiname);   // Build 1323
   save(db);
+  if(still){ if(_dokCurrentId===n.id){ try{ dokDetailClose(); }catch(e){} } rDokumente(); return; }
   try{ dokDetailClose(); }catch(e){}
   rDokumente();
   showToast('✓ PDF beim gebuchten Beleg abgelegt');
@@ -11742,6 +12042,7 @@ function deleteDispoById(id){
   var _dDok=(db.dokumente||[]).find(function(d){return d.id===id;});
   db.dokumente=(db.dokumente||[]).filter(function(d){return d.id!==id;});
   if(_dDok && _dDok.dateiname && !_dDok.bestaetigt) _dateinameFreigeben(_dDok.dateiname);
+  _pdfVerwerfen1323(id, _dDok && _dDok.dateiname);   // Build 1323
   save(db);
   rDispos();
 }
@@ -15778,7 +16079,7 @@ function rDokumente(){
       +'</div>';
   });
 
-  el.innerHTML = _selbstBannerHtml1320() + _archivToggleHtml + html;   // Build 1320
+  el.innerHTML = _pdfWaisenHtml1323() + _selbstBannerHtml1320() + _archivToggleHtml + html;   // Build 1320, 1323
 }
 
 function dokGotFiles(inp){
@@ -16021,7 +16322,9 @@ function dokGotFilesFolder(inp){
   //   als bekannt — sonst wuerde es nach dem Leeren/Loeschen der Pipeline nicht wieder
   //   zum Import erscheinen, obwohl Tim es nie bestaetigt hat (Datenverlust-Gefahr).
   (db.dokumente||[]).forEach(function(d){
-    if(d.dateiname && (d.bestaetigt || d.terminId)){
+    // Build 1323: ein unbestaetigter Beleg mit (Auto-)Termin zaehlt nur als bekannt, solange sein PDF da ist.
+    // Ohne PDF (nach Neustart verloren) wird die Datei wieder angeboten und ersetzt den Eintrag.
+    if(d.dateiname && (d.bestaetigt || (d.terminId && _dokHatPdf1323(d)))){
       existingNames[d.dateiname]=true; existingNamesNorm[normName(d.dateiname)]=true;
     }
   });
@@ -17134,6 +17437,7 @@ function dokDeleteAll(){
   // damit ein Re-Upload ohne Umbenennen möglich ist. Multi-Doc-PDFs bleiben gesperrt,
   // solange noch ein bestätigtes Teil-Dokument denselben Dateinamen trägt.
   rest.forEach(function(d){ _dateinameFreigeben(d.dateiname); });
+  rest.forEach(function(d){ _pdfVerwerfen1323(d.id, d.dateiname); });   // Build 1323: bewusst geleert, keine gesicherte Kopie behalten
   // Build 1275: nie bestaetigte Abrechnungen vollstaendig zuruecknehmen (siehe _abrechnEinpflegeZuruecknehmen)
   rest.forEach(function(d){ if(!d.bestaetigt && (d.typ==='abrechn'||d.typ==='monats_abrechn')) _abrechnEinpflegeZuruecknehmen(d.dateiname); });
   // Build 1188: Chronik-Eintrag. Bewusst OHNE Undo-Zweig — die Aktion ist nicht
@@ -24193,6 +24497,7 @@ function dokDeleteCurrent(){
   }
   if(!confirm((d.beschr||'Dokument')+' löschen?')) return;
   db.dokumente=(db.dokumente||[]).filter(function(x){return x.id!==_dokCurrentId;});
+  _pdfVerwerfen1323(d.id, d.dateiname);   // Build 1323
   _dateinameFreigeben(d.dateiname); // Build 849: Re-Upload wieder möglich
   if(!d.bestaetigt && (d.typ==='abrechn'||d.typ==='monats_abrechn')) _abrechnEinpflegeZuruecknehmen(d.dateiname);   // Build 1275
   save(db); dokDetailClose(); rDokumente();
@@ -24239,6 +24544,7 @@ function dokAnalyseOne(){
     // Panel kurz schließen + neu öffnen → zwingt iOS zu frischem Render
     dokDetailClose();
     setTimeout(function(){
+      if(!(db.dokumente||[]).some(function(x){ return x.id===_analyseDocId; })) return;   // Build 1323: schon gebucht, abgelegt
       dokOpenDetail(_analyseDocId);
       showToast('✓ Analysiert – bitte prüfen & bestätigen');
     }, 80);
@@ -24298,7 +24604,7 @@ function _pdfNeuLesen1310(id){
 }
 function _pdfNeuLesenStart1310(dataURL, name){
   var vorher = {}; (db.dokumente||[]).forEach(function(x){ vorher[x.id] = true; });
-  var tmp = { id: uid(), dateiname: name, mime: 'application/pdf', dataURL: dataURL, typ: null, addedAt: new Date().toISOString() };
+  var tmp = { id: uid(), dateiname: name, mime: 'application/pdf', dataURL: dataURL, typ: null, addedAt: new Date().toISOString(), _neuLesen1310: true };
   db.dokumente.push(tmp);
   try{ dokDetailClose(); }catch(e){}
   _dokCurrentId = tmp.id;
@@ -24392,6 +24698,7 @@ function dokDeleteOne(){
   }
   if(!confirm((d.beschr||'Dokument')+' löschen?')) return;
   db.dokumente = (db.dokumente||[]).filter(function(x){return x.id!==_dokCurrentId;});
+  _pdfVerwerfen1323(d.id, d.dateiname);   // Build 1323
   // Build 849: Freigabe über zentralen Helper (Multi-Doc-aware) — Re-Upload möglich,
   // sofern kein bestätigtes Dokument den Dateinamen mehr nutzt.
   if(!d.bestaetigt) _dateinameFreigeben(d.dateiname);
