@@ -2486,6 +2486,20 @@ setTimeout(function(){
   if(n.length){ db._mig1296 = { am:new Date().toISOString(), termine:n }; console.log('[Build 1296] brutto_termin nachgetragen', n); }
   save(db);
 }, 0);
+// ─── Build 1317: Rechnungsbetraege auf Cent runden (einmalig) ───
+setTimeout(function(){
+  if(!db || db._mig1317Done) return;
+  var n=[];
+  (db.rechnungen||[]).forEach(function(r){
+    ['netto','ustBetrag','brutto'].forEach(function(k){
+      var v=parseFloat(r[k]); if(!isFinite(v)) return;
+      var g=Math.round(v*100)/100; if(Math.abs(g-v)>1e-9){ r[k]=g; n.push((r.nr||'?')+' '+k); }
+    });
+  });
+  db._mig1317Done=true;
+  if(n.length){ db._mig1317={am:new Date().toISOString(), felder:n}; console.log('[Build 1317]', n); }
+  save(db);
+}, 0);
 // ─── Build 1312: kommgage_abgerechnet um Trailer/Sonstiges ergaenzen (einmalig) ───
 setTimeout(function(){
   if(!db || db._mig1312Done) return;
@@ -5622,7 +5636,7 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1315';
+  if(elH) elH.textContent = '1318';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -9512,6 +9526,41 @@ function _nachfrageErinnerungen1312(){
 // (3) Doppelter bestaetigter Beleg ohne eigene Buchung, dessen Gutschrift-Nr. ueber einen anderen Beleg gebucht ist
 //     (Realfall 1384/20261001 doppelt nach erneutem Einlesen). Loeschen war bisher nur "PDF entfernen", der Beleg
 //     blieb und der Daten-Check meldete dauerhaft "Beleg NICHT verbucht".
+// ── Build 1318 (Tim, 06.12.2026): neue Fassung eines schon gebuchten Belegs ──────────────
+// Realfall FRIDGE 10/2026: Rechnung am 17.08. erstellt und gebucht, nie verschickt; am 04.12. neu ausgestellt und
+// verschickt (anderer Dateiname). Der Ordner-Scan kannte nur den alten Namen und zeigte die neue Datei immer wieder;
+// einlesen ergab einen doppelten Beleg, loeschen gab den Namen wieder frei. Jetzt: gleiche Nummer schon gebucht und
+// gleicher Betrag -> Angebot, das PDF an den gebuchten Beleg zu haengen. Dateiname des gebuchten Belegs wird der neue,
+// beide Namen gelten als bekannt, das neue Dokument verschwindet, die Buchung (dbv2) bleibt unveraendert.
+function _schonGebuchterBeleg1318(d){
+  if(!d || !d.gutschrift_nr || typeof dbv2==='undefined' || !dbv2 || !dbv2.abrechnungen) return null;
+  if(d.typ!=='abrechn' && d.typ!=='monats_abrechn') return null;
+  var a = dbv2.abrechnungen.find(function(x){ return x.beleg_nr === d.gutschrift_nr && x.pdf_datei_id && x.pdf_datei_id !== d.id; });
+  if(!a) return null;
+  var ziel = (db.dokumente||[]).find(function(x){ return x.id === a.pdf_datei_id; });
+  if(!ziel || ziel.id === d.id) return null;
+  var bn = parseFloat(d.brutto), ba = parseFloat(a.brutto);
+  if(isFinite(bn) && isFinite(ba) && Math.abs(bn - ba) > 0.01) return null;   // anderer Betrag: keine stille Ablage
+  return ziel;
+}
+function _pdfAblegen1318(neuId, zielId){
+  var n = (db.dokumente||[]).find(function(x){ return x.id===neuId; });
+  var z = (db.dokumente||[]).find(function(x){ return x.id===zielId; });
+  if(!n || !z) return;
+  if(!confirm('PDF „'+(n.dateiname||'')+'“ beim gebuchten Beleg '+(z.gutschrift_nr||'')+' ablegen?\n\nDie Buchung bleibt unverändert.')) return;
+  var alt = z.dateiname;
+  if(n.dataURL){ z.dataURL = n.dataURL; z.mime = n.mime || z.mime; z.thumb = n.thumb || null; delete z._stubAfterDeleteAll; }
+  if(n.dateiname){ z.dateiname = n.dateiname; z._fruehereDateinamen = (z._fruehereDateinamen||[]).concat(alt?[alt]:[]); }
+  db.importedFiles = db.importedFiles || [];
+  [alt, n.dateiname].forEach(function(nm){ if(nm && db.importedFiles.indexOf(nm) < 0) db.importedFiles.push(nm); });
+  (db.termine||[]).forEach(function(t){ if(alt && t.abrechn_dateiname === alt) t.abrechn_dateiname = n.dateiname; });
+  db.dokumente = db.dokumente.filter(function(x){ return x.id !== n.id; });
+  save(db);
+  try{ dokDetailClose(); }catch(e){}
+  rDokumente();
+  showToast('✓ PDF beim gebuchten Beleg abgelegt');
+}
+
 function _dokDoppelGebucht1312(d){
   if(!d || !d.bestaetigt || !d.gutschrift_nr || typeof dbv2==='undefined' || !dbv2 || !dbv2.abrechnungen) return false;
   var eigene = dbv2.abrechnungen.some(function(a){ return a.pdf_datei_id === d.id; });
@@ -21103,6 +21152,17 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
       + (_ad ? '<br><span style="opacity:.75">Kein Ausstellungsdatum im Beleg, erster Drehtag übernommen.</span>' : '')
       + '</div>' + body;
   }
+  // Build 1318: Nummer schon gebucht -> PDF beim gebuchten Beleg ablegen statt doppelt einpflegen
+  try{
+    var _zb1318 = (d && !d.bestaetigt) ? _schonGebuchterBeleg1318(d) : null;
+    if(_zb1318){
+      body = '<div style="margin:0 0 12px;padding:11px 12px;border-radius:10px;background:#eef0ea;border:1.5px solid #cfd8cc;font-size:12.5px;line-height:1.45;color:#201E1A">'
+        + '<b>'+esc(d.gutschrift_nr)+' ist schon gebucht</b> (Beleg „'+esc(_zb1318.dateiname||'ohne Datei')+'“). '
+        + 'Ist das eine neue Fassung, etwa neu ausgestellt oder korrigiert bei gleichem Betrag, lege das PDF dort ab. Die Buchung bleibt, wie sie ist.'
+        + '<button type="button" onclick="_pdfAblegen1318(\''+d.id+'\',\''+_zb1318.id+'\')" style="display:block;width:100%;margin-top:9px;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation">PDF beim gebuchten Beleg ablegen</button>'
+        + '</div>' + body;
+    }
+  }catch(e){}
   document.getElementById('dok-detail-body').innerHTML = body;
 
   // PDF-Canvas rendern falls vorhanden
@@ -23818,6 +23878,7 @@ function dokDeleteCurrent(){
   if(_dokDoppelGebucht1312(d)){
     if(!confirm('Doppelten Beleg '+d.gutschrift_nr+' löschen?\n\nDie Gutschrift ist über den anderen Beleg gebucht und bleibt erhalten.')) return;
     db.dokumente=(db.dokumente||[]).filter(function(x){return x.id!==d.id;});
+    if(d.dateiname){ db.importedFiles = db.importedFiles||[]; if(db.importedFiles.indexOf(d.dateiname)<0) db.importedFiles.push(d.dateiname); }   // Build 1318
     save(db); dokDetailClose(); rDokumente(); showToast('Doppelter Beleg gelöscht');
     return;
   }
@@ -24016,6 +24077,7 @@ function dokDeleteOne(){
   if(_dokDoppelGebucht1312(d)){
     if(!confirm('Doppelten Beleg '+d.gutschrift_nr+' löschen?\n\nDie Gutschrift ist über den anderen Beleg gebucht und bleibt erhalten.')) return;
     db.dokumente=(db.dokumente||[]).filter(function(x){return x.id!==d.id;});
+    if(d.dateiname){ db.importedFiles = db.importedFiles||[]; if(db.importedFiles.indexOf(d.dateiname)<0) db.importedFiles.push(d.dateiname); }   // Build 1318
     save(db); dokDetailClose(); rDokumente(); showToast('Doppelter Beleg gelöscht');
     return;
   }
@@ -26852,7 +26914,9 @@ function openRechnungSheet(id){
   var sheet=document.getElementById('rechnung-sheet');
   var bg=document.getElementById('re-sheet-bg');
   if(sheet){sheet.style.bottom='0';sheet.style.display='flex';}
-  if(bg) bg.style.display='block';
+  // Build 1316 (Tim, 01.12.2026): .overlay-bg ist ohne Klasse "open" unsichtbar und laesst Tipps durch.
+  // Folge: Zurueck-Pfeil hinter dem Rechnungs-Sheet war bedienbar, die App sprang ins Buch, das Sheet blieb offen.
+  if(bg){ bg.style.display='block'; bg.classList.add('open'); }
 }
 
 // Build 1059: Schutz vor versehentlichem Schliessen (z.B. beim Rauszoomen mit zwei
@@ -26900,7 +26964,7 @@ function closeRechnungSheet(){
   var sheet=document.getElementById('rechnung-sheet');
   var bg=document.getElementById('re-sheet-bg');
   if(sheet){sheet.style.bottom='-100%';setTimeout(function(){if(sheet)sheet.style.display='none';},310);}
-  if(bg) bg.style.display='none';
+  if(bg){ bg.classList.remove('open'); bg.style.display='none'; }   // Build 1316
 }
 
 function reTerminSelected(){
@@ -27036,9 +27100,11 @@ function saveRechnung(){
   r.leistdatum=document.getElementById('re-leistdatum').value;
   r.positionen=JSON.parse(JSON.stringify(_rePositionen));
   r.ust=ur;
-  r.netto=netto;
-  r.ustBetrag=netto*ur;
-  r.brutto=netto+netto*ur;
+  // Build 1317 (Tim, 05.12.2026): auf Cent runden wie auf dem PDF. Realfall 16/2026: 25,23 x 1,07 wurde als
+  // 26,9961 gespeichert statt 27,00 (PDF zeigte 27,00); Listen, Mahnwesen und Bankabgleich rechneten mit dem Rohwert.
+  r.netto=Math.round(netto*100)/100;
+  r.ustBetrag=Math.round(r.netto*ur*100)/100;
+  r.brutto=Math.round((r.netto+r.ustBetrag)*100)/100;
   r.status=_reStatus;
   var terminSel=document.getElementById('re-termin-sel');
   r.terminId=terminSel?terminSel.value:'';
