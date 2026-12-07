@@ -1961,6 +1961,7 @@ function save(d){
     if(!dok.bestaetigt && dok.dataURL) dok.dataURL = null;
   });
   try{ if(typeof _pdfSichern1323==='function') _pdfSichern1323(); }catch(e){}   // Build 1323: PDFs offener Belege in IndexedDB
+  try{ if(typeof _vermerkKlaeren1324==='function' && _vermerkKlaeren1324()){ slim = JSON.parse(JSON.stringify(d)); if(slim.dokumente) slim.dokumente.forEach(function(dok){ if(!dok.bestaetigt && dok.dataURL) dok.dataURL = null; }); } }catch(e){}   // Build 1324: nur bei Aenderung neu
   try {
     localStorage.setItem(DBK, JSON.stringify(slim));
   } catch(e) {
@@ -5637,7 +5638,7 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1323';
+  if(elH) elH.textContent = '1326';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -9615,8 +9616,8 @@ function _selbstBewertung1319(d){
 
     // 4. Drehtage
     var teile = (d.sessions && d.sessions.length) ? d.sessions.map(function(s){
-        return {datum:s.datum, titel:s.titel, terminId:s.terminId, grundgage:s.grundgage, takes:s.takes, take_gage:s.take_gage, brutto:s.brutto_termin, sonstige:s.sonstige, _s:s};
-      }) : [{datum:d.datum, titel:d.titel, terminId:(d._keinTermin?null:d.terminId), grundgage:d.grundgage, takes:d.takes, take_gage:d.take_gage, brutto:d.brutto, sonstige:d.sonstige}];
+        return {datum:s.datum, titel:s.titel, terminId:s.terminId, grundgage:s.grundgage, takes:s.takes, take_gage:s.take_gage, brutto:s.brutto_termin, sonstige:s.sonstige, takes_vermerk:s.takes_vermerk, _s:s};
+      }) : [{datum:d.datum, titel:d.titel, terminId:(d._keinTermin?null:d.terminId), grundgage:d.grundgage, takes:d.takes, take_gage:d.take_gage, brutto:d.brutto, sonstige:d.sonstige, takes_vermerk:d.takes_vermerk}];
 
     if(istGvl && !(d.sessions && d.sessions.length)){
       if(d.terminId && !d._keinTermin) nein('GVL mit Termin');
@@ -9655,6 +9656,8 @@ function _selbstBewertung1319(d){
         }
         // Dispo
         var v = _selbstDispoVergleich1319(p, t);
+        // Build 1324: Vermerk "+ n takes" auf dem Beleg erklaert die Differenz, wenn Dispo + n = abgerechnet genau aufgeht
+        if(v.takes && p.takes_vermerk && v.takes === -parseInt(p.takes_vermerk)){ ok.push(lbl+': Takes erklärt durch Vermerk + '+p.takes_vermerk+' takes'); v.takes = 0; }
         // Mindestabrechnung 1-10: unter 10 disponierten Takes zahlt das Studio Grundgage + 10 x Rate
         // (Realfall TNT Super Cube 27.08.2025: 85 + 4 x 4,20 = 101,80 abgerechnet, spaeter storniert und mit 127 neu)
         var _dT = parseInt(t.takes)||0, _dK = parseFloat(t.kommgage)||0, _dR = parseFloat(t.rate)||0;
@@ -9805,14 +9808,14 @@ function _selbstBannerHtml1320(){
       h += '<div style="margin-bottom:10px;padding:12px 14px;background:#e8efe6;border:1.5px solid #cfd8cc;border-radius:12px">'
         + '<div style="font-size:13px;font-weight:700;color:#201E1A;margin-bottom:2px">'+_ung+(_ung===1?' Beleg noch nicht gelesen':' Belege noch nicht gelesen')+(n?' · '+n+' eindeutig':'')+'</div>'
         + '<div style="font-size:11px;color:var(--ink3);margin-bottom:8px">Ausgaben und Dispos bleiben außen vor.</div>'
-        + '<button type="button" onclick="_selbstLesenUndBuchen1322()" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">Lesen und eindeutige buchen</button>'
+        + '<button type="button" onclick="_selbstLesenUndBuchen1322(true)" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">Lesen und eindeutige buchen</button>'
         + '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Liest ohne KI. Bucht nur, wo Termin, Rechenprobe und Dispo passen.</div>'
         + '</div>';
       n = 0;
     }
     if(n) h += '<div style="margin-bottom:10px;padding:12px 14px;background:#e8efe6;border:1.5px solid #cfd8cc;border-radius:12px">'
       + '<div style="font-size:13px;font-weight:700;color:#201E1A;margin-bottom:8px">'+n+(n===1?' Beleg ist eindeutig':' Belege sind eindeutig')+'</div>'
-      + '<button type="button" onclick="_selbstBuchenAlle1320()" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">✓ '+(n===1?'Eindeutigen Beleg buchen':n+' eindeutige Belege buchen')+'</button>'
+      + '<button type="button" onclick="_selbstBuchenAlle1320(true)" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">✓ '+(n===1?'Eindeutigen Beleg buchen':n+' eindeutige Belege buchen')+'</button>'
       + '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Termin, Rechenprobe und Dispo passen. Alles andere bleibt bei dir.</div>'
       + '</div>';
     var neu = gebucht.filter(function(d){ return String(d._selbstGebucht1320.am||'').slice(0,10)===heute; });
@@ -10115,6 +10118,51 @@ setTimeout(function(){
   try{ var n = _importedFilesGebucht1323(); if(n) save(db); }catch(e){}
   _pdfWiederherstellen1323().then(function(){ try{ _pdfSichern1323(); }catch(e){} });
 }, 400);
+
+// Build 1324: gebuchter Beleg mit Vermerk "+ n takes", dessen Termin genau diese Differenz traegt -> geklaert
+function _vermerkKlaeren1324(){
+  var geaendert = 0;
+  try{
+    (db.dokumente||[]).forEach(function(d){
+      if(!d || !d.bestaetigt) return;
+      var teile = (d.sessions&&d.sessions.length) ? d.sessions : [d];
+      teile.forEach(function(p){
+        var n = parseInt(p.takes_vermerk)||0, tid = p.terminId || (p===d ? d.terminId : null);
+        if(!n || !tid) return;
+        var t = (db.termine||[]).find(function(x){ return x.id===tid; });
+        if(!t || t.differenz_geklaert || t._vermerkGeklaert1324) return;
+        // gleiche Rechnung wie die Selbst-Pruefung: Dispo + n = abgerechnet, sonst keine Abweichung (Monatsweg setzt takes_differenz nicht)
+        var v = _selbstDispoVergleich1319({grundgage:p.grundgage, takes:p.takes, take_gage:p.take_gage, brutto:(p===d?d.brutto:p.brutto_termin), sonstige:p.sonstige}, t);
+        if(v.takes !== -n || v.komm || v.rate) return;
+        t.differenz_geklaert = true; t.differenz_geklaert_am = new Date().toISOString();
+        t._vermerkGeklaert1324 = 'Beleg vermerkt + '+n+' takes'; geaendert++;
+      });
+    });
+  }catch(e){ console.warn('[1324] Vermerk:', e); }
+  return geaendert;
+}
+
+// Build 1326: Einmal-Heilung Arena 2559/20261104 (gebucht 06.12.2026 21:48 mit den Kopfdaten von 2559/20261102).
+// Werte aus dem PDF (lokaler Leser, geprueft 07.12.): Brutto 860, KV 71,77, RV 79,98, PV 13,33, Netto 694,92,
+// MwSt 7 % 60,20, Auszahlung 755,12. Greift nur bei genau dieser Signatur (Sitzungen 2559/20261104, Kopf 2559/20261102, Brutto 524).
+setTimeout(function(){
+  try{
+    if(db._mig1326Done) return;
+    var d = (db.dokumente||[]).find(function(x){
+      return x.bestaetigt && x.gutschrift_nr==='2559/20261102' && Math.abs((parseFloat(x.brutto)||0)-524)<0.01
+        && (x.sessions||[]).length===2 && x.sessions.every(function(s){ return s.gutschrift_nr==='2559/20261104'; });
+    });
+    if(d){
+      d.gutschrift_nr = '2559/20261104'; d.beschr = '2559/20261104 (13.11.2026)'; d.datum = '2026-11-13';
+      d.titel = 'Navy CIS -24-'; d.rolle = 'Torres'; d.takes = 171;
+      d.brutto = 860; d.kv_abzug = 71.77; d.rv_abzug = 79.98; d.pv_abzug = 13.33; d.netto = 694.92; d.mwst = 60.2; d.auszahlung = 755.12;
+      if(typeof _konsolidiereDokumentNachV2 === 'function') _konsolidiereDokumentNachV2(d.id);
+      if(typeof saveV2 === 'function') saveV2(dbv2);
+      console.log('[1326] 2559/20261104 geheilt');
+    }
+    db._mig1326Done = true; save(db);
+  }catch(e){ console.warn('[1326] Heilung:', e); }
+}, 900);
 
 function _pdfAblegen1318(neuId, zielId, still){   // Build 1323: still = ohne Rueckfrage (schon gebuchter Inhalt)
   var n = (db.dokumente||[]).find(function(x){ return x.id===neuId; });
@@ -17426,7 +17474,11 @@ function dokDeleteAll(){
     + ' nicht mehr einlesbar.';
   if(!confirm(msg)) return;
   // Stub-Modus für bestätigte Abrechnungen
+  // Build 1324: am Ursprung eines Sammel-PDFs haengt das PDF der offenen Teile (_splitFromPdf). Bleiben offene Teile
+  // stehen (_geschont1202), behaelt der Ursprung sein PDF; vorher fehlte es den offenen Teilen bis zum Neustart.
+  var _brauchtPdf1324 = {}; _geschont1202.forEach(function(x){ if(x._splitFromPdf) _brauchtPdf1324[x._splitFromPdf] = 1; });
   bestaetigtAbrechn.forEach(function(d){
+    if(_brauchtPdf1324[d.id]) return;
     d.dataURL = null;
     d.thumb   = null;
     d._stubAfterDeleteAll = true; // Marker für UI ("PDF entfernt")
@@ -17643,6 +17695,9 @@ function glSesamEinzel(page){
     // Build 1315 (Tim, 26.11.2026): Notiz hinter der Rolle auch klein geschrieben und mit Zusatz. Realfall Arena
     // 2559/20261104 (13.11.): Grundgage "Torres", Takes "Torres - 1 take" -> zwei Gruppen, der Take-Teil landete
     // am Vought-Rising-Termin desselben Tages. Vorher nur "- 2 Takes" am Zeilenende erkannt.
+    // Build 1324 (Tim, 06.12.2026): "+ n takes" hinter der Rolle ist ein Vermerk des Studios (Arena 2559/20261105,
+    // 17.11.: Takes-Zeile "Torres + 3 takes", Dispo 106, abgerechnet 109). Zahl merken, bevor die Rolle bereinigt wird.
+    if(p.rolle){ var _vm1324 = /\+\s*(\d+)\s*takes?\b/i.exec(p.rolle); if(_vm1324 && /take/i.test(p.art)) p._takesVermerk = parseInt(_vm1324[1]); }
     if(p.rolle){ p.rolle = p.rolle.replace(/\s*[-+]\s*\d+\s*takes?\b.*$/i,'').trim(); }
     posten.push(p);
   }
@@ -17654,6 +17709,7 @@ function glSesamEinzel(page){
     var k = p.datum+'|'+(p.rolle||'')+'|'+stamm;
     if(!grp[k]){ grp[k] = {titel:p.titel, rolle:p.rolle, filmcode:p.filmcode||null, datum:p.datum, brutto:0, takes:0, grundgage:0, take_gage:0}; order.push(k); }
     var q = grp[k]; q.brutto = glR2(q.brutto + p.betrag);
+    if(p._takesVermerk) q.takes_vermerk = (q.takes_vermerk||0) + p._takesVermerk;   // Build 1324
     if(/grund/i.test(p.art) && /1\s*-\s*10/.test(p.art)) q._label110 = true;
     if(/take/i.test(p.art) && p.anzahl && p.satz === 0) q._nullTakes = true;
     if(p.titel && q.titel && /(\bTR\b|Teaser|Sonder)/i.test(q.titel) && !/(\bTR\b|Teaser|Sonder)/i.test(p.titel)) q.titel = p.titel;   // Haupttitel statt Teaser-Zeile
@@ -17962,6 +18018,7 @@ function glZuKiJson(res){
     if(t.paket_1_10){ x.paket_1_10 = true; x.kommgage_tarif = t.kommgage_tarif; x.rate_tarif = t.rate_tarif; x.takes_gesamt = t.takes_gesamt; }   // Build 1267/1268
     if(t.kuerzel) x.kuerzel = t.kuerzel;   // Build 1268
     if(t.sonstige) x.sonstige = t.sonstige;   // Build 1292
+    if(t.takes_vermerk) x.takes_vermerk = t.takes_vermerk;   // Build 1324
     if(t.korrektur){ x.korrektur = true; x.brutto_korrigiert = t.brutto_korrigiert||null; x.takes_korrigiert = t.takes_korrigiert||null;
       x.grundgage_korrigiert = t.grundgage_korrigiert||null; x.rate_korrigiert = t.rate_korrigiert||null; }   // Build 1287
     return x; }
@@ -17984,6 +18041,7 @@ function glZuKiJson(res){
                take_gage:t0.take_gage||0, grundgage:t0.grundgage||0, brutto_termin:r.brutto, gutschrift_nr:r.beleg_nr, mwst:r.ust_betrag, auszahlung:r.auszahlung,
                kv_abzug:r.sv_kv_an, rv_abzug:r.sv_rv_an, pv_abzug:r.sv_pv_an, netto:r.netto};
       if(t0.sonstige && (!r.termine || r.termine.length===1)) s.sonstige = t0.sonstige;   // Build 1292: Sonderregelung (FFS 400/500)
+      if(t0.takes_vermerk && (!r.termine || r.termine.length===1)) s.takes_vermerk = t0.takes_vermerk;   // Build 1324
       if(t0.paket_1_10 && (!r.termine || r.termine.length===1)){ s.paket_1_10 = true; s.kommgage_tarif = t0.kommgage_tarif; s.rate_tarif = t0.rate_tarif; s.takes_gesamt = t0.takes_gesamt; }   // Build 1267/1268
       if(r.termine && r.termine.length>1) s.termine = r.termine.map(termin);
       return s;
@@ -18001,6 +18059,7 @@ function glZuKiJson(res){
       j.brutto = r0.brutto; j.mwst = r0.ust_betrag; j.auszahlung = r0.auszahlung; j.kv_abzug = r0.sv_kv_an; j.rv_abzug = r0.sv_rv_an; j.pv_abzug = r0.sv_pv_an; j.netto = r0.netto;
       j.takes = r0.takes; j.take_gage = sessions[0].take_gage; j.grundgage = sessions[0].grundgage;
       if(sessions[0].sonstige) j.sonstige = sessions[0].sonstige;   // Build 1292
+      if(sessions[0].takes_vermerk) j.takes_vermerk = sessions[0].takes_vermerk;   // Build 1324
       if(r0.termine && r0.termine.length>1){
         // ein Gutschein, mehrere Produktionen/Drehtage: wie die KI beim VSI-Fall 528/20260701 -> monats_abrechn mit Sessions ohne eigene Auszahlung
         j.typ = 'monats_abrechn';
@@ -19136,6 +19195,7 @@ function dokAnalyseDoc(d, key, cb){
       d.take_gage  = j.take_gage || null;
       d.grundgage  = j.grundgage || null;
       if(j.sonstige) d.sonstige = j.sonstige;   // Build 1292: Sonderregelung (lokaler Leser, Einzelgutschrift)
+      if(j.takes_vermerk) d.takes_vermerk = j.takes_vermerk;   // Build 1324
       d.gutschrift_nr = j.gutschrift_nr || null;
       d.kv_abzug = j.kv_abzug || null;
       d.rv_abzug = j.rv_abzug || null;
@@ -19289,6 +19349,7 @@ function dokAnalyseDoc(d, key, cb){
             zielDok.take_gage = s.take_gage||0;
             zielDok.grundgage = s.grundgage||0;
             if(s.sonstige) zielDok.sonstige = s.sonstige;   // Build 1292: Sonderregelung mit auf das Kind-Dok
+            if(s.takes_vermerk) zielDok.takes_vermerk = s.takes_vermerk;   // Build 1324
             zielDok.brutto = s.brutto_termin||0;
             zielDok.mwst = parseFloat(s.mwst)||null;
             zielDok.auszahlung = parseFloat(s.auszahlung)||null;
@@ -19348,6 +19409,11 @@ function dokAnalyseDoc(d, key, cb){
                       : Math.round(gesamtBrutto / subTermine.length * 100) / 100;
                   })(),
                   gutschrift_nr: gutNr,
+                  takes_vermerk: st.takes_vermerk || null,   // Build 1324
+                  // Build 1325: Sonderregelung/Trailer (1292/1306) auch in Teilbelegen mit mehreren Drehtagen. Betrag stimmte
+                  // schon (brutto_termin), es fehlte nur der Anteil: Selbst-Pruefung rechnete sonst GG + Takes != Betrag.
+                  // Im Bestand 07.12. kein Fall (29 Gutschriften mit mehreren Drehtagen, 19 aus Sammel-PDFs, alle ohne Sonderbetrag).
+                  sonstige: st.sonstige || null,
                   terminId: stm ? stm.id : null
                 };
               });
@@ -21767,6 +21833,7 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
     }
   }catch(e){}
   document.getElementById('dok-detail-body').innerHTML = body;
+  try{ document.getElementById('dok-detail-body').dataset.dokId = d.id; }catch(e){}   // Build 1326: wem gehoeren die Eingabefelder
 
   // PDF-Canvas rendern falls vorhanden
   if(d && d.mime==='application/pdf' && document.getElementById('pdf-canvas-'+d.id)){
@@ -22871,7 +22938,7 @@ function dokBestaetigenMonat(dokId){
 
   // KV/RV/PV/MwSt aus Eingabefeldern übernehmen (vor Berechnung!)
   var mFields=['kv_abzug','rv_abzug','pv_abzug','mwst','brutto','auszahlung'];
-  mFields.forEach(function(f){
+  if(_editFelderGehoeren1326(d)) mFields.forEach(function(f){   // Build 1326: nur Felder dieses Belegs
     var el=document.getElementById('dedit-'+f);
     if(el && el.value) d[f]=_geldParse1228(el.value);   // Build 1228
   });
@@ -23473,7 +23540,16 @@ function dokTitelMapping(titel){
   }
 }
 
+// Build 1326 (Realfall 06.12.2026, Arena 2559/20261104): Die dedit-*-Felder bleiben nach dem Schliessen im DOM
+// stehen. Bestaetigt man danach einen anderen Beleg ueber seine Drehtage, ohne dessen Ansicht neu zu oeffnen,
+// las _applyEditedFields die Felder des vorher offenen Belegs (2559/20261102: Nr., Brutto 524, MwSt, Auszahlung)
+// in den neuen. Gebucht wurde 2559/20261104 mit 524 statt 860 EUR. Felder gelten nur fuer den Beleg, fuer den
+// die Ansicht gerendert wurde (data-dok-id, gesetzt in dokOpenDetail).
+function _editFelderGehoeren1326(d){
+  try{ var b = document.getElementById('dok-detail-body'); return !!(b && d && b.dataset && b.dataset.dokId === d.id); }catch(e){ return false; }
+}
 function _applyEditedFields(d){
+  if(!_editFelderGehoeren1326(d)) return;   // Build 1326
   var originalTitel = d.titel||'';
   var _origStudioSync = (d.studio||'').trim();  // Build 1055: fuer dbv2-Sync bei Aenderung
   var fields=['beschr','datum','studio','titel','regie','rolle','uhrzeit','bis_uhrzeit',
