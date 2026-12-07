@@ -5638,7 +5638,7 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1326';
+  if(elH) elH.textContent = '1327';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -10183,6 +10183,40 @@ function _pdfAblegen1318(neuId, zielId, still){   // Build 1323: still = ohne Ru
   rDokumente();
   showToast('✓ PDF beim gebuchten Beleg abgelegt');
 }
+
+// Build 1327: doppelten Beleg sauber entfernen (Realfall 1384/20261001, Cinephon). Der doppelte Beleg war zugleich
+// Ursprung des Sammel-PDFs fuer 1384/20261002 und /03 (_splitFromPdf/_splitGroup) und stand in t.dokIds des Termins
+// 07.10. Bisher wurde er nur aus db.dokumente gefiltert; die Teile zeigten danach auf einen Beleg, den es nicht mehr gibt.
+// Jetzt: Verweise auf den gebuchten Beleg gleicher Nummer umhaengen (gleiche Datei) bzw. auf den ersten Teil.
+function _doppeltEntfernen1327(d){
+  if(!d) return false;
+  var ab = (dbv2.abrechnungen||[]).find(function(a){ return a.beleg_nr === d.gutschrift_nr && a.pdf_datei_id && a.pdf_datei_id !== d.id; });
+  var halter = ab && (db.dokumente||[]).find(function(x){ return x.id === ab.pdf_datei_id; });
+  var teile = (db.dokumente||[]).filter(function(x){ return x.id !== d.id && (x._splitFromPdf === d.id || x._splitGroup === d.id); });
+  var neuerUrsprung = (halter && halter.dateiname === d.dateiname) ? halter : (teile[0] || null);
+  teile.forEach(function(x){
+    if(!neuerUrsprung) return;
+    if(x._splitFromPdf === d.id) x._splitFromPdf = neuerUrsprung.id;
+    if(x._splitGroup === d.id) x._splitGroup = neuerUrsprung.id;
+  });
+  if(neuerUrsprung && d.dataURL && !neuerUrsprung.dataURL){ neuerUrsprung.dataURL = d.dataURL; if(d.thumb && !neuerUrsprung.thumb) neuerUrsprung.thumb = d.thumb; }
+  (db.termine||[]).forEach(function(t){
+    if(!t.dokIds || t.dokIds.indexOf(d.id) < 0) return;
+    t.dokIds = t.dokIds.filter(function(i){ return i !== d.id; });
+    if(halter && halter.terminId === t.id && t.dokIds.indexOf(halter.id) < 0) t.dokIds.push(halter.id);
+  });
+  db.dokumente = (db.dokumente||[]).filter(function(x){ return x.id !== d.id; });
+  if(d.dateiname){ db.importedFiles = db.importedFiles||[]; if(db.importedFiles.indexOf(d.dateiname)<0) db.importedFiles.push(d.dateiname); }   // Build 1318
+  return true;
+}
+setTimeout(function(){
+  try{
+    if(db._mig1327Done) return;
+    var d = (db.dokumente||[]).find(function(x){ return x.gutschrift_nr === '1384/20261001' && _dokDoppelGebucht1312(x); });
+    if(d){ _doppeltEntfernen1327(d); console.log('[1327] doppelter Beleg 1384/20261001 entfernt'); }
+    db._mig1327Done = true; save(db);
+  }catch(e){ console.warn('[1327]', e); }
+}, 950);
 
 function _dokDoppelGebucht1312(d){
   if(!d || !d.bestaetigt || !d.gutschrift_nr || typeof dbv2==='undefined' || !dbv2 || !dbv2.abrechnungen) return false;
@@ -24556,8 +24590,7 @@ function dokDeleteCurrent(){
   // Build 1312: doppelter Beleg ohne eigene Buchung -> richtig loeschen, die Buchung haengt am anderen Beleg
   if(_dokDoppelGebucht1312(d)){
     if(!confirm('Doppelten Beleg '+d.gutschrift_nr+' löschen?\n\nDie Gutschrift ist über den anderen Beleg gebucht und bleibt erhalten.')) return;
-    db.dokumente=(db.dokumente||[]).filter(function(x){return x.id!==d.id;});
-    if(d.dateiname){ db.importedFiles = db.importedFiles||[]; if(db.importedFiles.indexOf(d.dateiname)<0) db.importedFiles.push(d.dateiname); }   // Build 1318
+    _doppeltEntfernen1327(d);   // Build 1327 (haengt Teile und Terminverweise um)
     save(db); dokDetailClose(); rDokumente(); showToast('Doppelter Beleg gelöscht');
     return;
   }
@@ -24757,8 +24790,7 @@ function dokDeleteOne(){
   // Build 1312: doppelter Beleg ohne eigene Buchung -> richtig loeschen, die Buchung haengt am anderen Beleg
   if(_dokDoppelGebucht1312(d)){
     if(!confirm('Doppelten Beleg '+d.gutschrift_nr+' löschen?\n\nDie Gutschrift ist über den anderen Beleg gebucht und bleibt erhalten.')) return;
-    db.dokumente=(db.dokumente||[]).filter(function(x){return x.id!==d.id;});
-    if(d.dateiname){ db.importedFiles = db.importedFiles||[]; if(db.importedFiles.indexOf(d.dateiname)<0) db.importedFiles.push(d.dateiname); }   // Build 1318
+    _doppeltEntfernen1327(d);   // Build 1327 (haengt Teile und Terminverweise um)
     save(db); dokDetailClose(); rDokumente(); showToast('Doppelter Beleg gelöscht');
     return;
   }
