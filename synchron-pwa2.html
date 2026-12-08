@@ -443,6 +443,7 @@ body::after{content:'';position:fixed;inset:0;background-image:var(--washi);back
 .zen .zs.todo .tFrist{color:var(--clay)}
 .zen .zs.todo .tBank{color:var(--accent)}
 .zen .zs.todo .tDok{color:var(--ink3)}
+.zen .zs .tInfo{color:var(--accent2)}   /* Build 1331: reine Info (Salbei), zaehlt nicht fuer den Kreis */
 .zen .zs .n{color:var(--accent);font-weight:600}
 .hday{display:flex;gap:13px;padding:12px 0;border-bottom:1px solid var(--hair);align-items:baseline}
 .hday:last-child{border-bottom:none}
@@ -5638,7 +5639,7 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1327';
+  if(elH) elH.textContent = '1331';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -9576,11 +9577,41 @@ function _selbstDispoVergleich1319(w, t){
   return r;
 }
 
+// Build 1330 (Tim 08.12.2026, RC 839/20261102 Les Miserables): Liste und Beleg zeigten "Takes -1" (Dispo minus
+// abgerechnet), der Termin "1 Take zu viel abgerechnet". Das Minus las sich wie "einer zu wenig bezahlt".
+// v.* = Dispo minus Beleg; negativ heisst: Studio hat mehr abgerechnet als die Dispo.
+function _dispoDiffText1330(v){
+  var t = [];
+  if(v.takes){ var n = Math.abs(v.takes); t.push(n+' Take'+(n===1?'':'s')+(v.takes<0?' zu viel':' zu wenig')+' abgerechnet'); }
+  if(v.komm) t.push('Grundgage '+fmtEur(Math.abs(v.komm))+(v.komm<0?' zu viel':' zu wenig'));
+  if(v.rate) t.push('Takegage '+fmtEur(Math.abs(v.rate))+(v.rate<0?' zu viel':' zu wenig'));
+  return t.join(', ');
+}
 function _selbstStudioGleich1319(a, b){
   function n(x){ return String(x||'').toLowerCase().replace(/gmbh|studios?|synchron|&|\bkg\b/g,'').replace(/[^a-z0-9]/g,''); }
   var x = n(a), y = n(b);
   if(!x || !y) return true;   // unbekannt: im Zweifel als gleich zaehlen (strenger)
   return x.indexOf(y.slice(0,4))>=0 || y.indexOf(x.slice(0,4))>=0;
+}
+
+// Build 1328 (Realfall 16/2026, Taxi-Auslagen zum Crunchyroll-Dreh 09.11.2026): Eigenrechnung ueber Auslagen zu einem
+// Drehtag, der schon ueber die Gage-Rechnung (14/2026) abgerechnet ist. Der Weg ueber den Termin (dokPeekTermin +
+// saveMergeChanges, Z. ~7764) ueberschrieb t.brutto_termin 963 mit 27 und erzeugte "Mehrere Abrechnungen".
+// Erkennung: eigene Rechnung (Nummer NN/JJJJ), ein Drehtag, Titel mit Auslagen/Spesen/Taxi/Fahrtkosten/Reisekosten.
+// Solche Belege gehen wie GVL (1304) direkt auf "Ohne Termin"; "Doch Termin zuordnen" bleibt und wird nicht wieder ueberschrieben.
+var _AUSLAGEN_WORTE_1328 = /\b(auslagen|spesen|taxi|fahrtkosten|reisekosten)\b/i;
+function _istAuslagen1328(d){
+  return !!(d && !(d.sessions && d.sessions.length)
+    && /^\d{1,2}\/\d{4}$/.test(String(d.gutschrift_nr||'').trim())
+    && _AUSLAGEN_WORTE_1328.test(String(d.titel||'')));
+}
+function _auslagenOhneTermin1328(d){
+  if(!d || d.bestaetigt || d._keinTermin || d._ohneDrehtagAuto1328 || !_istAuslagen1328(d)) return false;
+  d._auslagenTermin1328 = d.terminId || null;
+  d._keinTermin = true; d.terminId = null; d._ohneDrehtagAuto1328 = true;
+  try{ if(window._dokTermOpt) delete window._dokTermOpt[d.id]; }catch(e){}
+  save(db);
+  return true;
 }
 
 function _selbstBewertung1319(d){
@@ -9595,6 +9626,7 @@ function _selbstBewertung1319(d){
     var brutto = parseFloat(d.brutto)||0;
     var istGvl = /\bgvl\b/i.test(String(d.studio||'')) || /^gvl\b/i.test(String(d.titel||''));
     var istSH = !!(d.verbindlichkeit_monat || /studio\s*hamburg/i.test(String(d.studio||'')));
+    var istAusl = _istAuslagen1328(d);   // Build 1328
 
     // 1. Format: Offline-Leser, keine Lese-Hinweise
     if(!d._offlineGelesen) nein('nicht offline gelesen (KI oder Foto)'); else ok.push('Format');
@@ -9622,6 +9654,9 @@ function _selbstBewertung1319(d){
     if(istGvl && !(d.sessions && d.sessions.length)){
       if(d.terminId && !d._keinTermin) nein('GVL mit Termin');
       else ok.push('GVL ohne Termin');
+    } else if(istAusl){   // Build 1328: Auslagen werden ohne Termin gebucht
+      if(d._ohneDrehtagAuto1328 && !d._keinTermin) nein('Auslagen: Termin von Hand zugeordnet');
+      else ok.push('Auslagen ohne Termin');
     } else {
       // Summe der Drehtage = Beleg
       if(d.sessions && d.sessions.length){
@@ -9670,7 +9705,7 @@ function _selbstBewertung1319(d){
           nein(lbl+': keine Grundgage auf dem Beleg (Dispo '+fmtEur(parseFloat(t.kommgage))+')');
         if(v.dispoLeer && (gg || n)) nein(lbl+': keine Dispo-Werte am Termin');
         if(_SELBST_DIFFERENZ_ZU_TIM_1319 && (v.takes || v.rate || v.komm))
-          nein(lbl+': Differenz zur Dispo ('+[v.takes?'Takes '+v.takes:'', v.komm?'Gage '+fmtEur(v.komm):'', v.rate?'Rate '+fmtEur(v.rate):''].filter(Boolean).join(', ')+')');
+          nein(lbl+': Differenz zur Dispo ('+_dispoDiffText1330(v)+')');   // Build 1330: in Worten wie am Termin
       });
       if(!g.length) ok.push('Termine', 'Dispo');
     }
@@ -9714,6 +9749,7 @@ async function _selbstBuchenAlle1320(ohneRueckfrage){
       var d = (db.dokumente||[]).find(function(x){ return x.id===kand[i].id; });
       if(!d || d.bestaetigt){ continue; }
       var bew = _selbstBewertung1319(d);
+      if(bew.auto) _auslagenOhneTermin1328(d);   // Build 1328: vor dem Wegentscheid, nie ueber den Termin
       if(!bew.auto){ ueber.push({id:d.id, nr:d.gutschrift_nr||d.dateiname, grund:bew.gruende[0]}); continue; }
       // Rueckweg vorbereiten: betroffene Termine so sichern, wie sie vor der Buchung sind
       var tids = (d.sessions&&d.sessions.length) ? d.sessions.map(function(s){ return s.terminId; }) : [d._keinTermin?null:d.terminId];
@@ -13467,6 +13503,7 @@ function rHeute(){
     }
   }catch(e){}
   var _fAufg=''; try{ _fAufg=_fristFaellig()||''; }catch(e){}
+  var _fInfo=''; try{ _fInfo=_fristInfo1331()||''; }catch(e){}   // Build 1331
   if(_fAufg && _fAufg.indexOf('Umsatzsteuer')>=0){
     var _qwH=(db.profil&&db.profil.voranm==='quartalsweise');
     if(!_qwH && _ustBetragVal!=null){ _fAufg=_fAufg+' · <span class="n">'+fmtEur(_ustBetragVal)+'</span>'; }
@@ -13530,7 +13567,7 @@ function rHeute(){
       zt.className='zt zitat';
       zt.textContent=_zp[0];
       zs.className='zs';
-      zs.innerHTML = '<span style="color:var(--ink3)">— '+_zp[1]+'</span>' + (ustTxt ? '<br>'+ustTxt : '');
+      zs.innerHTML = '<span style="color:var(--ink3)">— '+_zp[1]+'</span>' + (ustTxt ? '<br>'+ustTxt : '') + (_fInfo ? '<br><span class="tInfo">'+_fInfo+'</span>' : '');
     }else{
       zt.className='zt';
       zt.textContent='Fast alles erfasst.';
@@ -13538,6 +13575,7 @@ function rHeute(){
       if(_fAufg) parts.push('<span class="tFrist">'+_fAufg+'</span>');
       if(offenBank>0) parts.push('<span class="tBank">'+offenBank+' '+(offenBank!==1?'Eingänge':'Eingang')+' offen</span>');
       if(offenDok>0) parts.push('<span class="tDok">'+offenDok+' Beleg'+(offenDok!==1?'e':'')+' unbestätigt</span>');
+      if(_fInfo) parts.push('<span class="tInfo">'+_fInfo+'</span>');   // Build 1331
       zs.className='zs todo';
       zs.innerHTML = parts.join('<br>') + (ustTxt ? '<br>'+ustTxt : '');
     }
@@ -21521,11 +21559,12 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
        && (/\bgvl\b/i.test(String(d.studio||'')) || /^gvl\b/i.test(String(d.titel||'')))){
       d._keinTermin = true; d._ohneDrehtagAuto1304 = true; save(db);
     }
+    _auslagenOhneTermin1328(d);   // Build 1328
     if(d._keinTermin){
       // Build 839: Beleg bewusst OHNE Termin (GVL-Ausschüttung, Nachgage, Pauschale, …)
       body += '<div style="background:var(--blue2);border:1.5px solid #E7E3DA;border-radius:10px;padding:10px 14px;margin-bottom:10px">'
         + '<div style="font-size:11px;font-weight:800;color:var(--ai);margin-bottom:3px">Ohne Termin</div>'
-        + '<div style="font-size:12px;color:var(--ink)">'+(d._ohneDrehtagAuto1304 ? 'GVL-Zahlungen haben keinen Drehtag und werden ohne Termin gebucht.' : 'Wird als Einnahme ohne Termin gebucht, kein Aufnahmetermin nötig.')+' Die Umsatzsteuer zählt im Monat des Zahlungseingangs.</div>'
+        + '<div style="font-size:12px;color:var(--ink)">'+(d._ohneDrehtagAuto1304 ? 'GVL-Zahlungen haben keinen Drehtag und werden ohne Termin gebucht.' : (d._ohneDrehtagAuto1328 && d._keinTermin) ? 'Auslagen werden ohne Termin gebucht, damit der Gagenbetrag des Drehtags stehen bleibt.' : 'Wird als Einnahme ohne Termin gebucht, kein Aufnahmetermin nötig.')+' Die Umsatzsteuer zählt im Monat des Zahlungseingangs.</div>'
         + '<button type="button" onclick="dokDochTerminZuordnen(\''+d.id+'\')" style="margin-top:8px;background:#fff;color:var(--ai);border:1.5px solid #E7E3DA;border-radius:8px;padding:6px 12px;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation">↩ Doch Termin zuordnen</button>'
         + '</div>';
       /* Build 1136: Bestaetigen-Knopf. Fehlte hier seit Build 839 — der Toast
@@ -24849,12 +24888,24 @@ function _naechsteFristen(){
       }
     }
     [2,5,8,11].forEach(function(mo){
-      out.push({label:'Einkommensteuer-Vorauszahlung', typ:'est', datum:new Date(yy,mo,10)});
+      out.push({label:'Einkommensteuer-Vorauszahlung', typ:'est', info:true, datum:new Date(yy,mo,10)});   // Build 1331: nur Info
     });
     out.push({label:'GVL-Meldungen für '+(yy-3)+' abgeben', typ:'gvl', datum:new Date(yy,11,31)});
   }
   out=out.filter(function(f){return f.datum>=now;}).sort(function(a,b){return a.datum-b.datum;});
   return out;
+}
+// Build 1331 (Tim 08.12.2026): Die ESt-Vorauszahlung hielt den Kreis bis zum 10.12. offen, obwohl sie per
+// Lastschrift laeuft und nichts zu tun ist. Jetzt reine Info in Salbei ("faellig am"), zaehlt nicht fuer den Kreis.
+function _fristInfo1331(){
+  var now=new Date(); now.setHours(0,0,0,0);
+  var ff=_naechsteFristen();
+  for(var i=0;i<ff.length;i++){
+    var f=ff[i]; if(!f.info) continue;
+    var tage=Math.round((f.datum-now)/864e5);
+    if(tage<=5 && tage>=0) return f.label+' · fällig am '+String(f.datum.getDate()).padStart(2,'0')+'.'+String(f.datum.getMonth()+1).padStart(2,'0')+'.';
+  }
+  return null;
 }
 function _fristFaellig(){
   var now=new Date(); now.setHours(0,0,0,0);
@@ -24863,6 +24914,7 @@ function _fristFaellig(){
   for(var i=0;i<ff.length;i++){
     var f=ff[i];
     if(f.typ==='ust' && f.periode && eingereicht[f.periode]) continue;
+    if(f.info) continue;   // Build 1331: Infos (ESt-Vorauszahlung) sind keine Aufgabe, siehe _fristInfo1331
     var tage=Math.round((f.datum-now)/864e5);
     var vorlauf=f.typ==='gvl'?14:5;
     if(tage<=vorlauf && tage>=0) return f.label;
@@ -30568,7 +30620,7 @@ function _mev6Resolve(e){
     var km=_mev6K4Match(e);
     if(km.beleg){
       var lm=km.beleg.leistungs_monat||'?';
-      return { typ:'KLASSE4', konfidenz:90, belege:[km.beleg], sumAusz:parseFloat(e.betrag)||0, delta:null,
+      return { typ:'KLASSE4', konfidenz:90, belege:[km.beleg], sumAusz:parseFloat(e.betrag)||0, delta:null, via:km.via,   // Build 1329: via
                ustNote:'K4 '+lm+' · brutto '+(km.beleg.brutto)+' · via '+km.via };
     }
     return { typ:'KLASSE4', konfidenz:'deferred', belege:[], sumAusz:0, delta:null,
@@ -30652,6 +30704,7 @@ function _mev6Resolve(e){
     // Fallback AUFTRAGGEBER+BETRAG
     var cand=belege.filter(function(ab){
       if(!_mev6StudioPasst(ab,e)) return false;
+      if(_mev6FremdVerankert1329(ab,e)) return false;   // Build 1329: schon ueber eine andere Zahlung verankert
       if(Math.abs(_mev6Ausz(ab)-betrag)>0.50) return false;
       var ds=ab.ausstellungs_datum; if(ds){ var diff=(new Date(e.datum)-new Date(ds))/86400000; if(diff< -3||diff>90) return false; }
       return true;
@@ -31311,12 +31364,91 @@ function _zahlEmptyBank(){
     +'</div>';
 }
 
+/* Build 1329 (Pruefung 07.12.2026 an 98 Bankeingaengen): Absender+Betrag zog auch Belege in Betracht, die schon
+   ueber eine andere Zahlung verankert sind. Bestaetigt man so einen Vorschlag, bekommt der bezahlte Beleg ein neues
+   zahlungs_datum und seine USt wandert in einen anderen Monat (nachgestellt: mobyDOK 02/2026 und 05/2026 je 267,50).
+   Gilt nur fuer Absender+Betrag; Klasse 4 nicht, dort bekommt ein Korrektur-Nachfolger legitim zwei Zahlungen (02/2026). */
+function _mev6FremdVerankert1329(ab, e){
+  if(!ab) return false;
+  var eid = _mev6EingangId(e);
+  if(ab.zahlungsgruppe_id){
+    var g = (dbv2.zahlungsgruppen||[]).find(function(x){ return x.id===ab.zahlungsgruppe_id; });
+    if(g) return g.eingang_id !== eid;
+  }
+  return false;
+}
+/* Build 1329: Studio-Hamburg-Zahlungen automatisch verankern, nur wenn alles eindeutig ist. Sonst bleibt der Eintrag
+   wie bisher unter "Offen" mit "Anker schreiben". Bedingungen (jede einzeln gegen die 8 bisherigen SH-Zahlungen und
+   die Faelle "Abrechnung noch nicht eingelesen", "Korrektur noch nicht da" und "zweite Zahlung zur Korrektur" geprueft):
+   - Treffer ueber Auszahlung oder Saldo Folgemonat, auf den Cent (nicht ueber "bereits erhalten", nicht +-0,50)
+   - kein anderer nicht ueberholter K4-Beleg liegt mit irgendeinem Betragsfeld innerhalb 0,50 am Zahlbetrag
+   - Beleg hat noch kein Zahlungsdatum (zweite Zahlung zu einem Beleg immer von Hand)
+   - Leistungsmonat 0 bis 2 Monate vor dem Zahlungsmonat, Abrechnung ausgestellt hoechstens 3 Tage nach der Zahlung
+   - keine andere offene Zahlung zeigt auf denselben Beleg */
+function _mev6K4Auto1329(r, rows){
+  try{
+    if(!r || r.typ!=='KLASSE4' || r.konfidenz!==90 || !r.belege || r.belege.length!==1) return false;
+    var e = r._e, ab = r.belege[0];
+    if(!e || _mev6IstGeschrieben(e) || e.ignoriert) return false;
+    var eid0 = _mev6EingangId(e);   // einmal zurueckgenommen = nie wieder automatisch
+    if((db._k4AutoNein1329||[]).indexOf(eid0)>=0 || (window._k4AutoNein1329||[]).indexOf(eid0)>=0) return false;
+    var betr = parseFloat(e.betrag)||0;
+    if(!(betr > 0)) return false;
+    var wert = r.via==='auszahlung' ? parseFloat(ab.auszahlung) : r.via==='saldo_folgemonat' ? parseFloat(ab.saldo_folgemonat) : NaN;
+    if(isNaN(wert) || Math.abs(wert - betr) > 0.005) return false;
+    var nah = function(v){ return v!=null && v!=='' && Math.abs(Math.abs(parseFloat(v)||0) - betr) <= 0.50; };
+    var treffer = _mev6Belege().filter(function(x){ return String(x.klasse)==='4' && !x._ueberholt_durch
+      && (nah(x.auszahlung) || nah(x.saldo_bereits_erhalten) || nah(x.saldo_folgemonat)); });
+    if(treffer.length !== 1 || treffer[0].id !== ab.id) return false;
+    if(ab.zahlungs_datum || ab.zahlungsgruppe_id) return false;
+    var zm = String(e.datum||'').slice(0,7), lm = String(ab.leistungs_monat||'');
+    if(!/^\d{4}-\d\d$/.test(zm) || !/^\d{4}-\d\d$/.test(lm)) return false;
+    var abst = (parseInt(zm.slice(0,4))*12 + parseInt(zm.slice(5))) - (parseInt(lm.slice(0,4))*12 + parseInt(lm.slice(5)));
+    if(abst < 0 || abst > 2) return false;
+    if(ab.ausstellungs_datum && (new Date(ab.ausstellungs_datum) - new Date(e.datum))/86400000 > 3) return false;
+    var konkurrenz = (rows||[]).some(function(o){ return o !== r && o._e && !_mev6IstGeschrieben(o._e)
+      && (o.belege||[]).some(function(x){ return x.id === ab.id; }); });
+    if(konkurrenz) return false;
+    return true;
+  }catch(err){ return false; }
+}
+function _mev6K4AutoSchreiben1329(rows){
+  var auto = (rows||[]).filter(function(r){ return _mev6K4Auto1329(r, rows); });
+  if(!auto.length) return 0;
+  if(typeof pushSnapshotVorAktion==='function') pushSnapshotVorAktion();   // Rueckgaengig im Verlauf stellt den Stand davor her
+  var n=0, grpIds=[], before=[];
+  auto.forEach(function(r){ var res=_mev6PersistOne(r); if(res.ok){ n++; grpIds.push(res.grpId); before=before.concat(res.before); } });
+  if(!n) return 0;
+  logAction('mev6_anker', n+' Studio-Hamburg-Zahlung'+(n>1?'en':'')+' automatisch verankert', {grpIds:grpIds, before:before,
+    auto1329:true, eingangIds:auto.map(function(r){ return _mev6EingangId(r._e); })});
+  save(db); saveV2(dbv2);
+  if(typeof showToast==='function') showToast('✓ '+n+' Studio-Hamburg-Zahlung'+(n>1?'en':'')+' automatisch verankert');
+  return n;
+}
+// Build 1329: Rueckgaengig einer automatischen Verankerung merkt sich die Zahlung, sonst verankert das naechste
+// Oeffnen von "Zahlungen" sie sofort wieder. Danach geht sie nur noch von Hand.
+(function(){
+  if(typeof undoAction!=='function' || undoAction._1329) return;
+  var vor = undoAction;
+  undoAction = function(actionId){
+    var a = (db.actionLog||[]).find(function(x){ return x.id===actionId; });
+    var ids = (a && a.undoData && a.undoData.auto1329 && a.undoData.eingangIds) || [];
+    if(ids.length) window._k4AutoNein1329 = (window._k4AutoNein1329||[]).concat(ids);
+    var r = vor.apply(this, arguments);
+    if(ids.length){ try{ db._k4AutoNein1329 = (db._k4AutoNein1329||[]).concat(ids.filter(function(i){ return (db._k4AutoNein1329||[]).indexOf(i)<0; })); save(db); }catch(err){} }
+    return r;
+  };
+  undoAction._1329 = true;
+})();
 function MEV6run(){
   var eing=_mev6Eingaenge();
   if(!eing.length){ if(typeof showToast==='function') showToast('Kein Holvi-Auszug geladen'); return; }
   var rows=eing.slice().sort(function(a,b){return (a.datum||'')>(b.datum||'')?-1:1;}).map(function(e){
     var r=_mev6Resolve(e); r._e=e; return r;
   });
+  if(_mev6K4AutoSchreiben1329(rows)){   // Build 1329: danach neu aufbauen (Eintraege sind jetzt verankert)
+    rows=eing.slice().sort(function(a,b){return (a.datum||'')>(b.datum||'')?-1:1;}).map(function(e){ var r=_mev6Resolve(e); r._e=e; return r; });
+  }
   window._mev6Last=rows;
   var cnt={};
   rows.forEach(function(r){ cnt[r.typ]=(cnt[r.typ]||0)+1; });
