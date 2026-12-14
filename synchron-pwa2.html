@@ -983,12 +983,14 @@ select.sheet-input{padding-right:28px}
   <!-- Action buttons row -->
   <div style="display:flex;gap:8px;padding:0 12px 10px;flex-shrink:0;background:var(--cream);align-items:center;position:relative">
     <input id="dok-upload-input" type="file" accept="image/*,application/pdf" multiple style="display:none" onchange="dokGotFiles(this)">
+    <input id="dl1332-input" type="file" accept=".txt,text/plain" style="display:none" onchange="dl1332Datei(this)">   <!-- Build 1332 -->
     <input id="dok-folder-input" type="file" accept="image/*,application/pdf" multiple webkitdirectory style="display:none" onchange="dokGotFilesFolder(this)">
     <!-- Build 1280 (Tim, 14.10.2026): Drei Punkte links ohne Kasten, Schale rechts -->
     <div onclick="dokMenuToggle(event)" title="Mehr" style="width:34px;height:44px;display:flex;align-items:center;justify-content:flex-start;cursor:pointer;color:var(--ink);font-size:22px;touch-action:manipulation">&#8943;</div>
     <div onclick="document.getElementById('dok-folder-input').click()" title="Belege reinholen" style="margin-left:auto;width:46px;height:44px;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--hair);border-radius:11px;cursor:pointer;touch-action:manipulation"><svg width="28" height="28" viewBox="0 0 40 40"><defs><filter id="krisSch" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency="0.09 0.28" numOctaves="3" seed="7" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.7" result="d"/><feGaussianBlur in="d" stdDeviation="0.2"/></filter></defs><g filter="url(#krisSch)"><g stroke="#201e1a" fill="none" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="20" cy="19" rx="11" ry="3.4"/><path d="M9 19c0 8 4 13 11 13s11-5 11-13"/><path d="M20 3v10M15.5 9.5l4.5 4 4.5-4"/></g></g></svg></div>
     <div id="dok-menu" style="display:none;position:absolute;top:50px;left:12px;z-index:60;background:var(--card);border:1px solid var(--hair);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.13);padding:6px;min-width:190px">
       <div onclick="document.getElementById('dok-upload-input').click();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--ink)">Dateien</div>
+      <div onclick="document.getElementById('dl1332-input').click();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--ink)">Dispo-Texte (Kurzbefehl)</div>
       <div onclick="dokDeleteAll();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--red)">Pipeline leeren</div>
       <div onclick="importedFilesReset();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--red)">Zurücksetzen</div>
     </div>
@@ -5639,7 +5641,14 @@ window._BETA_TESTER = (function(){
   // Build 1105: Entwurfs-Hinweise ausgeduennt. Impressum: beide grauen Hinweise raus.
   //     Datenschutz: oberer "Entwurf"-Vermerk raus, unterer Hinweis (juristische Pruefung
   //     wegen US-API) BEWUSST behalten — echte Warnung, kein Deko-Text.
-  if(elH) elH.textContent = '1331';
+  // Build 1332: Dispo-Texte aus dem Kurzbefehl "Dispos auslesen" (Apple-Texterkennung, offline)
+  //     einlesen. Neuer Eintrag im Belege-Menue (drei Punkte). Liste zum Bestaetigen; nur leere
+  //     Felder werden gefuellt (Takes, Folgen, Rolle), Abweichungen zur Abrechnung nur angezeigt.
+  // Build 1333: Dispo-Import meldet Abweichungen zur Abrechnung mit derselben Regel wie der
+  //     Daten-Check (10er-Pauschale, Pauschale + Einzeltakes, geklaerte Differenzen), mit Euro-Betrag.
+  // Build 1334: Storno + Neufassung (SESAM-Studios) werden dem schon abgerechneten Termin
+  //     zugeordnet, wenn das Storno centgenau dem gebuchten Betrag entspricht.
+  if(elH) elH.textContent = '1334';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -16062,6 +16071,549 @@ function dokSetTab(tab){
   rDokumente();
 }
 
+
+/* Build 1333: Eine Regel fuer "Takes Dispo/Abrechnung", genutzt vom Daten-Check und vom Dispo-Import.
+   Vorher verglich der Import die Dispo-Takes roh mit takes_abgerechnet und meldete 26 Abweichungen,
+   der Daten-Check mit Paketregeln nur 8. Rueckgabe null = kein Befund, sonst {df, eur}
+   (eur null, wenn keine Take-Gage bekannt ist; der Daten-Check meldet dann nichts). */
+function _takesAbrVergleich1333(dp, ab, t){
+  if(dp==null || ab==null) return null;
+  dp=parseFloat(dp)||0; ab=parseFloat(ab)||0;
+  var df=dp-ab;
+  if(!df) return null;
+  if(t && t.differenz_geklaert) return null;
+  if(ab===10 && dp<=10) return null;          // Grundgage (1-10)
+  if(ab===dp+10) return null;                 // Pauschale deckt die ersten zehn, Rest einzeln
+  if(dp===0) return null;                     // 0 = nicht erfasst
+  var rt=parseFloat(t && t.rate_abgerechnet)||parseFloat(t && t.rate)||0;
+  return {df:df, eur: rt ? Math.abs(Math.round(df*rt*100)/100) : null};
+}
+
+/* Build 1332: Synchronik · Dispo-Textleser (offline). Quelle und Messung: ps/dispo/dispoleser.js, endstand.js */
+function dlLev(a, b){
+  var m=a.length, n=b.length, d=[], i, j;
+  for(i=0;i<=m;i++){ d[i]=[i]; }
+  for(j=1;j<=n;j++){ d[0][j]=j; }
+  for(i=1;i<=m;i++) for(j=1;j<=n;j++)
+    d[i][j]=Math.min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));
+  return d[m][n];
+}
+function dlRe(s){ return String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
+function dlZeilen(text){
+  return String(text||'').replace(/\r/g,'').split('\n')
+    .map(function(l){ return l.replace(/[–—]/g,'-').replace(/\s+/g,' ').trim(); })
+    .filter(function(l){ return l.length>0; });
+}
+function dlHhmm(h, m){
+  h=parseInt(h,10); m=parseInt(m,10);
+  if(isNaN(h)||isNaN(m)||h>23||m>59) return null;
+  return (h<10?'0':'')+h+':'+(m<10?'0':'')+m;
+}
+var DL_RANGE = /(\d{1,2})[:.](\d{2})\s*(?:Uhr)?\s*(?:-|bis|\s)\s*(\d{1,2})[:.](\d{2})(?![:.]?\d)/;
+var DL_SINGLE = /^(\d{1,2})[:.](\d{2})(?:\s*Uhr)?$/;
+var DL_LABEL = /^(drehzeit|pause\d*|zeit|start|end|von|bis|takes?|take\(s\)|rolle|rollen|sprecher|sprecher\*in|sprecher\/in|sprecher\(in\)|sprechertin|actor|character|anmerkungen?|bemerkung|eps|stunden|datum|studio|atelier|regie|ton|cut|buch)\b/i;
+
+function dlNameZeile(l){
+  // Personenname: 2 bis 4 Woerter, gross beginnend, keine Ziffern, kein Doppelpunkt
+  if(/\d|:|@|\|/.test(l)) return false;
+  if(DL_LABEL.test(l)) return false;
+  var w=l.split(' ');
+  if(w.length<2||w.length>4) return false;
+  return w.every(function(x){ return /^[A-ZÄÖÜÉÈÁ][\wäöüßéèáçñ'.\-]*$/.test(x) || /^(von|van|de|der|da|di|le|la)$/.test(x); });
+}
+function dlAnker(L, namen){
+  var nach=namen.map(function(n){ var p=n.trim().split(/\s+/); return p[p.length-1].toLowerCase(); });
+  var vor=namen.map(function(n){ return n.trim().split(/\s+/)[0].toLowerCase(); });
+  var treffer=[];
+  L.forEach(function(l, i){
+    if(/@/.test(l) || l.length>45) return;
+    for(var q=0;q<nach.length;q++) if(new RegExp('\\(\\s*'+dlRe(vor[q])+'\\s+'+dlRe(nach[q])+'\\s*\\)','i').test(l)) return;
+    var w=l.toLowerCase().replace(/[^a-zäöüß\s\-]/g,' ').split(/\s+/);
+    for(var k=0;k<w.length;k++){
+      for(var j=0;j<nach.length;j++){
+        if(w[k].length>=nach[j].length-1 && dlLev(w[k], nach[j])<=1){
+          // Vorname daneben (oder auf der Zeile davor) erhoeht die Sicherheit
+          var mitVorname = (k>0 && dlLev(w[k-1], vor[j])<=1) || (i>0 && dlLev(L[i-1].toLowerCase(), vor[j])<=1);
+          treffer.push({i:i, wort:w[k], vor:vor[j], mitVorname:mitVorname, vornameZeileDavor: k===0 && i>0 && dlLev(L[i-1].toLowerCase(), vor[j])<=1});
+          return;
+        }
+      }
+    }
+  });
+  return treffer;
+}
+function dlCodes(l){
+  // Folgen-Codes: "407:20, 408:38", "2403_91:117", "101_71:43", "8:76"
+  var out=[], re=/(\d{1,4})(?:_(\d{1,3}))?\s*:\s*(\d{1,3})\b/g, m;
+  while((m=re.exec(l))){
+    out.push({folge:parseInt(m[1],10), takes:parseInt(m[3],10), unterstrich:!!m[2]});
+  }
+  return out;
+}
+function dlIstCodeZeile(l){
+  if(DL_RANGE.test(l)) return false;
+  var c=dlCodes(l);
+  if(!c.length) return false;
+  // Eine einzelne "11:30" ist eine Uhrzeit, kein Code
+  if(c.length===1 && !c[0].unterstrich && DL_SINGLE.test(l) && c[0].folge<=23 && c[0].takes<=59) return false;
+  return true;
+}
+function dlZahl(l){
+  var m=l.match(/^(\d{1,3})(?:\s*Takes?)?$/i);
+  return m ? parseInt(m[1],10) : null;
+}
+
+function dlZeileLesen(L, a, r){
+  // Zeilen-Layout: Rolle | Name | Zeit(en) | [Folge/EPS] | Takes | Folgen-Codes
+  var wortRe=dlRe(r.ankerWort||'knauer'), vorRe=dlRe(r.vorname||'tim');
+  var vorher=L[a].replace(new RegExp('(?:'+vorRe+'\\s+)?'+wortRe+'.*','i'),'');
+  var m=vorher.match(/(\d{1,2})[:.](\d{2})\s*Uhr\s*(\d{1,2})[:.](\d{2})\s*Uhr/);
+  if(!m){
+    var m1=vorher.match(/(\d{1,2})[:.](\d{2})\s*Uhr\s*$/), m0=(L[a-1]||'').match(/^(\d{1,2})[:.](\d{2})\s*Uhr$/);
+    if(m1 && m0) m=[null,m0[1],m0[2],m1[1],m1[2]];        // TNT, Zeiten auf zwei Zeilen verteilt
+  }
+  if(m){
+    // TNT-Art: "10:15 Uhr 12:45 Uhr Tim Knauer" -> Zeiten stehen vor dem Namen, Takes gibt es auf dem Blatt nicht
+    r.von=dlHhmm(m[1],m[2]); r.bis=dlHhmm(m[3],m[4]); r.folgen=[];
+    return r;
+  }
+  var vz0=L[a-1]||'', vr0=vz0.match(DL_RANGE);
+  if(vr0 && /Uhr\s+[A-Za-zÄÖÜ]/.test(vz0) && dlHhmm(vr0[1],vr0[2]) && dlHhmm(vr0[3],vr0[4])){
+    r.von=dlHhmm(vr0[1],vr0[2]); r.bis=dlHhmm(vr0[3],vr0[4]);           // RC: "14:30 - 16:30 Uhr JADE" / "Tim Knauer"
+    r.rolleVorher=vz0.slice(vz0.indexOf(vr0[0])+vr0[0].length).replace(/^\s*Uhr\s*/i,'').trim();
+  }
+  var rest=L[a].replace(new RegExp('^.*?'+wortRe,'i'),'').trim();
+  var zeilen=(rest?[rest]:[]).concat(L.slice(a+1, a+12));
+  var codes=[], token=[];   // token: {zahl} oder {liste}
+  for(var z=0; z<zeilen.length; z++){
+    var l=zeilen[z];
+    if(/\d{2}:\d{2}:\d{2}/.test(l)) break;     // Timecodes (Retake-Listen) -> keine Dispo-Zeile
+    var rg=l.match(DL_RANGE), sg=l.match(DL_SINGLE);
+    if(rg && dlHhmm(rg[1],rg[2]) && dlHhmm(rg[3],rg[4])){
+      if(r.von && r.bis) break;               // naechste Zeile der Tabelle
+      r.von=dlHhmm(rg[1],rg[2]); r.bis=dlHhmm(rg[3],rg[4]);
+      var nach=l.slice(l.indexOf(rg[0])+rg[0].length).trim();
+      var nz=nach.match(/^(\d{1,3})\b/); if(nz) token.push({zahl:parseInt(nz[1],10), z:z, codesVor:codes.length});
+      continue;
+    }
+    if(sg && dlHhmm(sg[1],sg[2])){
+      if(r.von && r.bis) break;
+      if(!r.von){ r.von=dlHhmm(sg[1],sg[2]); continue; }
+      r.bis=dlHhmm(sg[1],sg[2]); continue;
+    }
+    if(/\d{1,2}[:.]\d{2}\s*Uhr/.test(l) && r.von) break;   // naechste Person mit Uhrzeit
+    var plus=l.match(/^(\d{1,3})\s*\+\s*(\d{1,2})(?:\s|$)/);
+    if(plus && r.von){ token.push({zahl:parseInt(plus[1],10)+parseInt(plus[2],10), z:z, codesVor:codes.length, mitWort:true}); r.hinweise.push('Takes '+plus[0].trim()); codes=codes.concat(dlCodes(l.slice(plus[0].length))); continue; }
+    if(dlIstCodeZeile(l)){
+      var lead=l.match(/^(\d{1,3})\s+\d{1,4}(?:_\d+)?\s*:/);
+      if(lead) token.push({zahl:parseInt(lead[1],10), z:z, codesVor:codes.length});
+      codes=codes.concat(dlCodes(l.replace(/^(\d{1,3})\s+(?=\d{1,4}(?:_\d+)?\s*:)/,'')));
+      continue;
+    }
+    if(/^\d{1,4}(\s*[,+]\s*\d{1,4})+$/.test(l)){ token.push({liste:l, z:z, codesVor:codes.length}); continue; }  // EPS "201,202" / "3, 4,5"
+    var tz=l.match(/^(\d{1,3})\s*Takes?$/i);
+    if(tz){ token.push({zahl:parseInt(tz[1],10), mitWort:true, z:z, codesVor:codes.length}); continue; }
+    var n=l.match(/^(\d{1,4})$/);
+    if(n){ token.push({zahl:parseInt(n[1],10), z:z, codesVor:codes.length}); continue; }
+    if(/^\+\d+$/.test(l)){ r.hinweise.push('Zusatz '+l); continue; }
+    if(/^(HF|VO|Vo|OV|-|~|m|N)$/i.test(l)){ token.push({liste:l, z:z, codesVor:codes.length}); continue; }   // EPS-Kuerzel oder leer
+    if((token.length || codes.length) && dlNameZeile(l)) break;  // naechste Person
+    if((r.von || token.length) && DL_LABEL.test(l)) break;     // Fusszeile/Kopfzeile (Drehzeit, Start, End ...)
+    if(r.von && r.bis && token.length>=2) break;
+  }
+  // Takes bestimmen: bei zwei Werten nach der Zeit ist der erste die Folge (EPS), der zweite die Takes
+  var zahlen=token.filter(function(t){ return t.zahl!=null; });
+  var wort=token.filter(function(t){ return t.mitWort; });
+  var nachListe=-1;
+  for(var ti=1; ti<token.length; ti++) if(token[ti-1].liste && token[ti].zahl!=null && token[ti].z===token[ti-1].z+1){ nachListe=ti; }
+  if(wort.length) r.takes=wort[0].zahl;
+  else if(nachListe>0){ r.takes=token[nachListe].zahl; }      // Folgen-Liste ("105,106,107"), danach die Takes
+  else if(token.length>=2 && token[1].zahl!=null && token[1].z===token[0].z+1 && token[1].codesVor===token[0].codesVor){
+    r.takes=token[1].zahl; if(token[0].zahl!=null) r.eps=token[0].zahl;          // EPS/Folge, dann Takes (FFS, Interopa)
+  }
+  else if(token.length>=1 && token[0].zahl!=null) r.takes=token[0].zahl;
+  else if(zahlen.length===1) r.takes=zahlen[0].zahl;
+  if(!r.von){
+    var vz=L[a-1]||'', vr=vz.match(DL_RANGE);
+    if(vr && dlHhmm(vr[1],vr[2]) && dlHhmm(vr[3],vr[4])){
+      r.von=dlHhmm(vr[1],vr[2]); r.bis=dlHhmm(vr[3],vr[4]);
+      var rr=vz.slice(vz.indexOf(vr[0])+vr[0].length).replace(/^\s*Uhr\s*/i,'').trim();
+      if(rr && !/\d/.test(rr)) r.rolleVorher=rr;
+    }
+  }
+  r.folgen=codes;
+  // Rolle: Zeile vor dem Namen, sofern es kein Etikett/keine Zeit ist
+  var rz=L[a-1]||'';
+  if(r.vornameZeileDavor) rz=L[a-2]||'';
+  if(rz && !DL_LABEL.test(rz) && !/\d{1,2}[:.]\d{2}/.test(rz) && !/^\d/.test(rz) && !dlNameZeile(rz) && rz.length<40) r.rolle=rz.replace(/[:*]+$/,'').trim();
+  else if(rz && dlNameZeile(rz) && /^[A-ZÄÖÜ\s\-]+$/.test(rz)) r.rolle=rz;  // ROLLE in Grossbuchstaben
+  if(r.rolleVorher) r.rolle=r.rolleVorher;
+  return r;
+}
+
+function dlSpaltenLesen(L, a, r){
+  // Spalten-Layout (Arena, EUREF, Transperfect ...): Namen als Block, Zeiten als Liste
+  var s=a, e=a;
+  var locker=function(l){ return dlNameZeile(l) || (!/\d|:|@|,|\|/.test(l) && !DL_LABEL.test(l) && /^[A-ZÄÖÜ][a-zäöüß]/.test(l) && l.split(' ').length>=2 && l.split(' ').length<=4); };
+  while(s>0 && locker(L[s-1])) s--;
+  while(e<L.length-1 && locker(L[e+1])) e++;
+  var k=a-s, n=e-s+1;
+  r.spalte={k:k, n:n};
+  // Rollen-Block direkt davor (gleiche Laenge), ohne Etiketten
+  var rs=s-n;
+  if(rs>=0){
+    var rb=L.slice(rs, s);
+    if(rb.every(function(x){ return !/\d/.test(x) && !DL_LABEL.test(x) && x.length<35; })) r.rolle=rb[k];
+  }
+  // Zeitbereiche nach dem Block, ohne Kopfzeilen (Drehzeit, Pause ...)
+  var ranges=[];
+  for(var i=e+1;i<L.length;i++){
+    var l=L[i];
+    if(/^(drehzeit|pause|zeit:)/i.test(l)) continue;
+    var rg=l.match(DL_RANGE);
+    if(rg && dlHhmm(rg[1],rg[2]) && dlHhmm(rg[3],rg[4])){
+      var nach=l.slice(l.indexOf(rg[0])+rg[0].length).trim();
+      var nz=nach.match(/^(\d{1,3})\b/);
+      var tk=nz?parseInt(nz[1],10):null;
+      if(tk==null){ var nx=dlZahl(L[i+1]||''); if(nx!=null) tk=nx; }
+      ranges.push({von:dlHhmm(rg[1],rg[2]), bis:dlHhmm(rg[3],rg[4]), takes:tk});
+    }
+  }
+  if(ranges.length===n){ r.von=ranges[k].von; r.bis=ranges[k].bis;
+    if(ranges.every(function(x){ return x.takes!=null; })) r.takes=ranges[k].takes; }
+  else if(ranges.length>n && n>0){ r.hinweise.push('Spalten: '+ranges.length+' Zeiten fuer '+n+' Namen'); }
+  // Folgen-Gruppen in Reihenfolge
+  var gruppen=[];
+  for(var j=e+1;j<L.length;j++){
+    if(dlIstCodeZeile(L[j]) && dlCodes(L[j]).some(function(c){ return c.unterstrich; })){
+      var c=dlCodes(L[j]);
+      // Fortsetzungszeile (endet vorherige Zeile mit Komma) gehoert zur selben Gruppe
+      if(gruppen.length && /,\s*$/.test(L[j-1])) gruppen[gruppen.length-1]=gruppen[gruppen.length-1].concat(c);
+      else gruppen.push(c);
+    }
+  }
+  if(gruppen.length===n) r.folgen=gruppen[k];
+  // Iyuno-Raster: Start-, End-, Takes- und Episodes-Spalten als eigene Listen
+  var st=dlListeNach(L, e+1, /^start$/i, 'zeit'), en=dlListeNach(L, e+1, /^end$/i, 'zeit');
+  if(st.length>=n && en.length>=n && n>1){
+    r.von=st[k]; r.bis=en[k]; r.layout='raster'; r.rolle=null;
+    var tl=dlListeNach(L, e+1, /^takes$/i, 'zahl'), ep=dlEpisodenGruppen(L, e+1);
+    r.takes=null; r.folgen=[];
+    if(ep.length>=n) r.folgen=ep[k];
+    if(tl.length>=n) r.takes=tl[k];
+    else r.hinweise.push('Takes-Spalte unvollstaendig erkannt');
+  }
+  if(r.takes==null){
+    for(var q=e+1;q<L.length;q++){
+      if(/^take\(?s\)?$/i.test(L[q])){
+        var liste=[];
+        for(var w=q+1; w<L.length && liste.length<n+2; w++){
+          if(/^\d{1,3}$/.test(L[w])) liste.push(parseInt(L[w],10));
+          else if(DL_RANGE.test(L[w])) continue;
+          else break;
+        }
+        if(liste.length===n){ r.takes=liste[k]; r.hinweise.push('Takes aus Spaltenliste'); }
+        break;
+      }
+    }
+  }
+  return r;
+}
+
+function dlListeNach(L, ab, kopf, art){
+  for(var i=ab;i<L.length;i++){
+    if(!kopf.test(L[i])) continue;
+    var out=[];
+    for(var j=i+1;j<L.length;j++){
+      var l=L[j];
+      if(art==='zeit'){ var m=l.match(DL_SINGLE); if(m && dlHhmm(m[1],m[2])){ out.push(dlHhmm(m[1],m[2])); continue; } }
+      else { if(/^\d{1,3}$/.test(l)){ out.push(parseInt(l,10)); continue; } }
+      break;
+    }
+    if(out.length) return out;
+  }
+  return [];
+}
+function dlEpisodenGruppen(L, ab){
+  for(var i=ab;i<L.length;i++){
+    if(!/^episodes?$/i.test(L[i])) continue;
+    var g=[], offen=false;
+    for(var j=i+1;j<L.length;j++){
+      var l=L[j], c=dlCodes(l);
+      if(!c.length) break;
+      if(offen && g.length) g[g.length-1]=g[g.length-1].concat(c); else g.push(c);
+      offen=/,\s*$/.test(l);
+    }
+    return g;
+  }
+  return [];
+}
+
+function dlKopf(L, r){
+  var t=L.join('\n'), best=null;
+  L.forEach(function(l, i){
+    var re=/(?:^|[^\d])(\d{1,2})[.\/](\d{1,2})[.\/](20\d{2}|\d{2})(?!\d)/g, m;
+    while((m=re.exec(l))){
+      var dd=parseInt(m[1],10), mm=parseInt(m[2],10), yy=m[3].length===2?'20'+m[3]:m[3];
+      if(dd<1||dd>31||mm<1||mm>12) continue;
+      var p=0;
+      if(/(mo|di|mi|do|fr|sa|so)\.?,?\s*$|(montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag),?\s*$/i.test(l.slice(0,m.index+1))) p+=3;
+      if(/datum/i.test(l)||/datum/i.test(L[i-1]||'')) p+=2;
+      if(/druck|printed|stand|erstellt/i.test(l)) p-=5;
+      if(/\d{1,2}:\d{2}/.test(l.slice(m.index+m[0].length))) p-=2;
+      if(m[3].length===2) p-=1;
+      if(!best || p>best.p) best={p:p, d:yy+'-'+(mm<10?'0':'')+mm+'-'+(dd<10?'0':'')+dd};
+    }
+  });
+  if(best) r.datum=best.d;
+  for(var gi=0; gi<L.length; gi++){
+    var g1=L[gi].match(/^(?:tot\.?\s*)?take\(?s\)?\s*:\s*(\d{2,4})$/i);
+    if(g1){ r.gesamtTakes=parseInt(g1[1],10); break; }
+    if(/^(?:tot\.?\s*)?take\(?s\)?\s*:$/i.test(L[gi]) && /^\d{2,4}$/.test(L[gi+1]||'')){ r.gesamtTakes=parseInt(L[gi+1],10); break; }
+  }
+  var S=[['FFS',/\bFFS\b|Fernseh Synchron/i],['Arena',/ARENA SYNCHRON|\bArena\b/i],['Iyuno',/iyuno|EUREF/i],
+         ['Interopa',/interopa/i],['VSI',/\bVSI\b/i],['EVA Studios',/EVA Studios/i],['RC',/RC Produ/i],
+         ['Oxygen Sound Studios',/oxygen/i],['Studio Hamburg',/studio hamburg/i],['Cinephon',/cinephon|mixwerk/i],
+         ['TNT',/TNT Media/i],['Antares Film',/antares/i],['Think Global Media',/think global/i],['Hermes',/hermes/i],
+         ['Taunus',/taunus/i],['Scheune München',/scheune/i],['Splendid Synchron',/splendid/i],['Neue Tonfilm',/neue tonfilm|NTM/i],
+         ['Transperfect',/transperfect|tansperfect/i],['Pluto Sound',/pluto/i],['BUFA',/BUFA/i],['Mo Synchron',/mo synchron/i]];
+  for(var i=0;i<S.length;i++) if(S[i][1].test(t)){ r.studio=S[i][0]; break; }
+}
+
+function dlElga(L, r){
+  // Bildschirmfoto aus dem ELGA-Portal (EVA, VSI): eine Rolle, disponierte Takes, ohne Uhrzeit
+  var gi=-1;
+  for(var i=0;i<L.length;i++){ var m=L[i].match(/Gagen f(?:ü|u)r Rolle:\s*(.+)$/i); if(m){ r.rolle=m[1].trim(); gi=i; break; } }
+  if(gi<0) return false;
+  r.layout='elga';
+  var di=-1;
+  for(var j=0;j<L.length;j++) if(/^disponiert$/i.test(L[j])){ di=j; break; }
+  if(di<0) return true;
+  var zus=null;
+  for(var k=di+1;k<Math.min(L.length,di+10);k++){
+    var l=L[k];
+    if(/^\d{1,3}$/.test(l) && !/mind/i.test(L[k-1]) && !/betrag/i.test(L[k-1])){
+      if(/zus(ä|a)tzlich/i.test(L[k-1]) && r.takes!=null){ zus=parseInt(l,10); continue; }
+      if(r.takes==null) r.takes=parseInt(l,10);
+      else if(/zus(ä|a)tzlich/i.test(L[k-1])) zus=parseInt(l,10);
+    }
+  }
+  if(r.takes!=null && zus){ r.hinweise.push('zusätzlich '+zus); r.takes+=zus; }
+  var n=L.join(' ').match(/Notiz\s+(?:\|\s*)?(plus\s+\d+[^|]*|\d+\s+extra)/i);
+  if(n) r.hinweise.push('Notiz: '+n[1]);
+  return true;
+}
+
+function dlLesen(text, opts){
+  opts=opts||{};
+  var namen=opts.namen||['Tim Knauer'];
+  var L=dlZeilen(text);
+  var r={rolle:null, von:null, bis:null, takes:null, folgen:[], datum:null, studio:null, gesamtTakes:null, sicher:false, hinweise:[], layout:null};
+  dlKopf(L, r);
+  var A=dlAnker(L, namen);
+  if(!A.length){
+    if(dlElga(L, r)) return r;
+    r.hinweise.push('Name nicht gefunden'); return r;
+  }
+  var reihen=[];
+  for(var x=0;x<A.length;x++){
+    var a=A[x].i;
+    var nachbar=L[a+1]||'';
+    var r1=DL_RANGE.test(L[a+1]||''), r2=L.slice(a+2,a+5).some(function(x){ return DL_RANGE.test(x); });
+    var spalten=!/Uhr/.test(L[a]) && (dlNameZeile(nachbar) || (dlNameZeile(L[a-1]||'') && (dlNameZeile(L[a-2]||'') || (r1 && r2))));
+    var rr={rolle:null, von:null, bis:null, takes:null, folgen:[], hinweise:[], vornameZeileDavor:A[x].vornameZeileDavor, ankerWort:A[x].wort, vorname:A[x].vor};
+    if(spalten){ rr.layout='spalten'; dlSpaltenLesen(L, a, rr); }
+    else { rr.layout='zeile'; dlZeileLesen(L, a, rr); }
+    reihen.push(rr);
+  }
+  var mitZeit=reihen.filter(function(q){ return q.von; });
+  var best=mitZeit[0]||reihen[0];
+  if(mitZeit.length>1 && mitZeit.every(function(q){ return q.layout==='zeile'; })){
+    // Mehrere Rollen am selben Tag: Zeiten von-bis ueber alles, Takes und Folgen addiert
+    best={layout:'zeile', hinweise:['Mehrere Zeilen ('+mitZeit.length+')'], folgen:[],
+      von:mitZeit.map(function(q){ return q.von; }).sort()[0],
+      bis:mitZeit.map(function(q){ return q.bis||q.von; }).sort().pop(),
+      rolle:mitZeit.map(function(q){ return q.rolle; }).filter(Boolean).join(' / ')||null,
+      takes:null};
+    var tk=0, alle=true;
+    mitZeit.forEach(function(q){
+      var s=q.folgen.reduce(function(a,c){ return a+c.takes; },0);
+      var t=q.takes!=null?q.takes:(s||null);
+      if(t==null) alle=false; else tk+=t;
+      best.folgen=best.folgen.concat(q.folgen);
+    });
+    if(alle) best.takes=tk;
+  }
+  ['rolle','von','bis','takes','folgen','layout'].forEach(function(k){ r[k]=best[k]; });
+  r.hinweise=r.hinweise.concat(best.hinweise);
+  // Plausibilitaet: Summenprobe Folgen gegen Takes
+  var summe=r.folgen.reduce(function(s,c){ return s+c.takes; },0);
+  var ausSumme=false;
+  if(r.takes==null && summe>0){ r.takes=summe; ausSumme=true; r.hinweise.push('Takes aus Folgensumme'); }
+  if(r.takes!=null && summe>0 && !ausSumme) r.sicher = (summe===r.takes);
+  if(r.takes!=null && summe>0 && summe!==r.takes){
+    r.hinweise.push('Folgensumme '+summe+' ungleich Takes '+r.takes);
+    if(r.layout==='raster'){ r.takes=summe; }          // Raster: Takes-Spalte wird oft schlecht erkannt, Folgen sind verlaesslicher
+  }
+  if(r.von && r.bis && r.bis<=r.von){ r.hinweise.push('Ende vor Beginn'); r.bis=null; }
+  if(r.takes!=null && r.gesamtTakes!=null && r.takes>r.gesamtTakes){ r.hinweise.push('Takes groesser als Tagessumme'); r.takes=null; }
+  return r;
+}
+
+// ══════════════════════════════════════════════════════════════
+// Build 1332: Dispo-Texte aus dem Kurzbefehl "Dispos auslesen" einlesen
+// Der Kurzbefehl holt mit Apples Texterkennung (offline) den Text aus jedem Dispo-Foto
+// und schreibt alles in eine Textdatei: "=== Dateiname ===" + Text. Der Leser oben
+// (dlLesen) sucht darin die eigene Zeile. Keine KI, nichts verlaesst das Geraet.
+// Uebernommen werden nur LEERE Felder (Takes, Folgen, Rolle). Abweichungen zur
+// Abrechnung oder zu schon eingetragenen Takes werden nur angezeigt, nie ueberschrieben.
+// Gemessen am 10.12.2026 gegen 282 Dispos mit bekannten Takes (ps/dispo/endstand.js):
+// 183 richtig, 9 falsch, 90 leer. Spalten-/Raster-/ELGA-Layouts ohne Summenprobe sind
+// unsicher und werden deshalb nicht vorausgewaehlt.
+// ══════════════════════════════════════════════════════════════
+function _dl1332Abschnitte(text){
+  var out=[], cur=null;
+  String(text||'').replace(/\r/g,'').split('\n').forEach(function(l){
+    var m=l.match(/^===\s*(.+?)\s*===\s*$/);
+    if(m){ cur={name:m[1], zeilen:[]}; out.push(cur); return; }
+    if(cur) cur.zeilen.push(l);
+  });
+  return out;
+}
+function _dl1332Basis(n){ return String(n||'').replace(/\.(jpe?g|heic|png|pdf)$/i,'').trim(); }
+function _dl1332Termin(name, r){
+  var T=db.termine||[], b=_dl1332Basis(name);
+  var t=T.find(function(x){ return x._dispoDateiname && _dl1332Basis(x._dispoDateiname)===b; });
+  if(t) return {t:t, via:'Dateiname'};
+  var d=r.datum;
+  var fm=String(name).match(/(20\d{2})-(\d{2})-(\d{2})/);
+  if(!d && fm) d=fm[1]+'-'+fm[2]+'-'+fm[3];
+  if(!d) return {t:null, grund:'kein Datum'};
+  var K=T.filter(function(x){ return x.datum===d; });
+  if(K.length>1 && r.von){
+    var vm=function(s){ var m=String(s||'').match(/(\d{1,2}):(\d{2})/); return m?(+m[1])*60+(+m[2]):null; };
+    var v=vm(r.von);
+    var K2=K.filter(function(x){ var a=vm(x.uhrzeit), e=vm(x.uhrzeit_bis); return a!=null && v>=a-30 && (e==null || v<=e); });
+    if(K2.length) K=K2;
+  }
+  if(K.length>1 && r.studio){
+    var s=r.studio.toLowerCase().split(' ')[0];
+    var K3=K.filter(function(x){ return String(x.studio||'').toLowerCase().indexOf(s)>=0; });
+    if(K3.length) K=K3;
+  }
+  if(K.length===1) return {t:K[0], via:'Datum'};
+  return {t:null, grund:K.length?'mehrere Termine am '+d:'kein Termin am '+d};
+}
+function _dl1332Bewerten(e){
+  var r=e.r, t=e.t;
+  e.unsicher = (r.layout!=='zeile' && !r.sicher);
+  e.status=''; e.farbe='var(--ink3)'; e.vorwahl=false;
+  if(!t){ e.status=e.grund||'kein Termin'; return; }
+  if(r.takes==null){ e.status='keine Takes erkannt'; return; }
+  var hat=parseInt(t.takes,10), abg=parseInt(t.takes_abgerechnet,10);
+  if(!isNaN(abg)){
+    var vg=_takesAbrVergleich1333(r.takes, abg, t);      // Build 1333: dieselbe Regel wie der Daten-Check
+    if(!vg){ e.status=t.differenz_geklaert && r.takes!==abg ? 'Differenz schon geklärt' : 'passt zur Abrechnung'; e.farbe='var(--accent)'; }
+    else { e.status='Abweichung: Dispo '+r.takes+', abgerechnet '+abg+(vg.eur!=null?' · '+(vg.df>0?'offen ':'zu viel ')+fmtEur(vg.eur):''); e.farbe='var(--warm)'; e.abweichung=true; }
+  }
+  if(!isNaN(hat)){
+    if(hat!==r.takes){ e.status=(e.status?e.status+' · ':'')+'im Termin '+hat; e.farbe='var(--warm)'; }
+    else if(!e.status){ e.status='schon eingetragen'; }
+    return;   // nie ueberschreiben
+  }
+  if(e.unsicher){ e.status=(e.status?e.status+' · ':'')+'unsicher, bitte am Foto prüfen'; e.farbe='var(--warm)'; return; }
+  if(!e.status) e.status=r.sicher?'Folgen ergeben die Takes':'neu';
+  e.vorwahl=true;
+}
+function dl1332Datei(inp){
+  var f=inp && inp.files && inp.files[0];
+  if(!f) return;
+  var fr=new FileReader();
+  fr.onload=function(){ dl1332Lesen(String(fr.result||'')); inp.value=''; };
+  fr.readAsText(f, 'utf-8');
+}
+function dl1332Lesen(text){
+  var name=(db.profil && db.profil.name) ? String(db.profil.name).trim() : '';
+  if(!name){ showToast('Bitte zuerst im Profil deinen Namen eintragen'); return; }
+  var A=_dl1332Abschnitte(text);
+  if(!A.length){ showToast('Keine Dispo-Texte in der Datei gefunden'); return; }
+  window._dl1332=A.map(function(a){
+    var r=dlLesen(a.zeilen.join('\n'), {namen:[name]});
+    var m=_dl1332Termin(a.name, r);
+    var e={name:a.name, r:r, t:m.t, via:m.via, grund:m.grund};
+    _dl1332Bewerten(e);
+    e.an=e.vorwahl;
+    return e;
+  });
+  dl1332Zeigen();
+}
+function dl1332Zeigen(){
+  var L=window._dl1332||[];
+  var el=document.getElementById('dl1332-sheet');
+  if(!el){
+    el=document.createElement('div'); el.id='dl1332-sheet';
+    el.style.cssText='position:fixed;inset:0;z-index:400;background:var(--paper);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)';
+    document.body.appendChild(el);
+  }
+  var n=L.filter(function(e){ return e.an; }).length;
+  var abw=L.filter(function(e){ return e.abweichung; }).length;
+  // Reihenfolge: Abweichungen zuerst, dann zum Uebernehmen, dann unsicher, Rest unten
+  var rang=function(e){ return e.abweichung?0 : e.an?1 : (e.t && e.r.takes!=null && /im Termin|unsicher/.test(e.status))?2 : (e.t && e.r.takes!=null)?3 : 4; };
+  var sort=L.slice().sort(function(a,b){ return rang(a)-rang(b) || String((b.t&&b.t.datum)||'').localeCompare(String((a.t&&a.t.datum)||'')); });
+  var h='<div style="padding:14px 16px 10px;border-bottom:1px solid var(--hair)">'
+    +'<div style="font-size:17px;font-weight:700;color:var(--ink)">Dispo-Texte</div>'
+    +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+L.length+' gelesen · '+n+' zum Übernehmen'+(abw?' · '+abw+' Abweichung'+(abw>1?'en':'')+' zur Abrechnung':'')+'</div>'
+    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Übernommen werden nur leere Felder. Abweichungen werden nur angezeigt.</div></div>'
+    +'<div style="flex:1;overflow:auto;padding:8px 12px">';
+  sort.forEach(function(e){
+    var i=L.indexOf(e), r=e.r, t=e.t;
+    var kopf=t ? (String(t.datum||'').split('-').reverse().join('.')+' · '+esc(t.titel||'')+(t.studio?' · '+esc(t.studio):'')) : esc(e.name);
+    var teile=[];
+    if(r.rolle) teile.push(esc(r.rolle));
+    if(r.von) teile.push(r.von+(r.bis?'–'+r.bis:''));
+    if(r.takes!=null) teile.push('<b>'+r.takes+' Takes</b>');
+    if(r.folgen && r.folgen.length) teile.push(r.folgen.map(function(c){ return c.folge+':'+c.takes; }).join(', '));
+    var waehlbar = !!(t && r.takes!=null && (t.takes==null || String(t.takes).trim()===''));
+    h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--hair)">'
+      +(waehlbar?'<input type="checkbox" '+(e.an?'checked':'')+' onchange="window._dl1332['+i+'].an=this.checked;dl1332Zeigen()" style="width:20px;height:20px;margin-top:2px;flex:none">'
+                :'<div style="width:20px;flex:none"></div>')
+      +'<div style="flex:1;min-width:0">'
+      +'<div style="font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+kopf+'</div>'
+      +'<div style="font-size:12px;color:var(--ink2);margin-top:2px">'+(teile.join(' · ')||'nichts erkannt')+'</div>'
+      +'<div style="font-size:11px;color:'+e.farbe+';margin-top:2px">'+esc(e.status)+'</div>'
+      +'</div></div>';
+  });
+  h+='</div><div style="display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--hair)">'
+    +'<div onclick="dl1332Schliessen()" style="flex:1;text-align:center;padding:13px;border:1px solid var(--hair);border-radius:12px;font-weight:600;color:var(--ink);cursor:pointer">Schließen</div>'
+    +'<div onclick="dl1332Uebernehmen()" style="flex:2;text-align:center;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;'+(n?'background:var(--accent);color:#fff':'background:var(--hair);color:var(--ink4);pointer-events:none')+'">'+n+' übernehmen</div></div>';
+  el.innerHTML=h;
+  el.style.display='flex';
+}
+function dl1332Schliessen(){ var el=document.getElementById('dl1332-sheet'); if(el) el.style.display='none'; }
+function dl1332Uebernehmen(){
+  var L=(window._dl1332||[]).filter(function(e){ return e.an && e.t && e.r.takes!=null; });
+  if(!L.length) return;
+  pushSnapshotVorAktion();
+  var n=0;
+  L.forEach(function(e){
+    var t=e.t, r=e.r;
+    if(t.takes!=null && String(t.takes).trim()!=='') return;    // nie ueberschreiben
+    t.takes=String(r.takes);
+    if((!t.gvl_takes_detail || !t.gvl_takes_detail.length) && r.folgen && r.folgen.length)
+      t.gvl_takes_detail=r.folgen.map(function(c){ return {folge:c.folge, takes:c.takes}; });
+    if(!t.rolle && r.rolle && e.r.layout==='zeile') t.rolle=r.rolle;
+    t._dispoText1332={datei:e.name, takes:r.takes, von:r.von, bis:r.bis, layout:r.layout, sicher:!!r.sicher, am:today()};
+    n++;
+  });
+  save(db);
+  logAction('dispo_text', 'Dispo-Texte: '+n+' Termin'+(n===1?'':'e')+' ergänzt', {anzahl:n});
+  showToast('✓ '+n+' Termin'+(n===1?'':'e')+' ergänzt');
+  window._dl1332=null;
+  dl1332Schliessen();
+  try{ if(typeof rDokumente==='function') rDokumente(); }catch(x){}
+}
+
+
 function rDokumente(){
   var el = document.getElementById('dokumente-list');
   if(!el) return;
@@ -16301,6 +16853,49 @@ function _terminBetragSchonVerbucht1291(terminId, betrag, studio, belegNr, dokId
   }catch(e){}
   return null;
 }
+// ══════════════════════════════════════════════════════════════
+// Build 1334: Storno + Neufassung automatisch dem schon abgerechneten Termin zuordnen.
+// Studios mit SESAM-Lohn (Cinephon, RC, EVA, TNT) korrigieren, indem sie die alte Gutschrift
+// komplett mit Minus zurueckbuchen und eine neue anhaengen. Der Termin ist dann durch die
+// alte Gutschrift "belegt" und wird von der Auto-Suche bewusst ausgeschlossen, also fanden
+// Storno und Neufassung keinen Termin (Cinephon 1384/20261105-08, Dexter 24.09. und 09.10.).
+// Zugeordnet wird nur mit Beweis: gleiches Datum, Studio und Titel passen, und das Storno
+// ist centgenau der am Termin gebuchte Betrag (brutto_termin). Genau ein Kandidat, sonst nichts.
+// Die Neufassung (positiv, gleiches Datum und Titel, im selben PDF) folgt dem Storno.
+// Gegen den Bestand geprueft: TNT 134/20260801 (-101,80) und 134/20260803 (-369,60) haetten
+// genau ihren Termin bekommen; RC 839/20260302 und EVA 2144/20251201 nicht, weil die
+// Ursprungsgutschrift nie in der App gebucht war (dort bleibt es bei der Zuordnung von Hand).
+// ══════════════════════════════════════════════════════════════
+function _korrekturZuordnen1334(docs){
+  var zahl=function(x){ var v=parseFloat(x); return isNaN(v)?null:v; };
+  var studioPasst=function(a,b){ a=String(a||'').toLowerCase(); b=String(b||'').toLowerCase(); if(!a||!b) return false;
+    var wa=a.split(/[^a-z0-9äöü]+/)[0], wb=b.split(/[^a-z0-9äöü]+/)[0]; return a.indexOf(wb)>=0 || b.indexOf(wa)>=0; };
+  var storni=docs.filter(function(x){ var b=zahl(x.brutto); return b!=null && b<0 && !x.terminId && x.datum && !(x.sessions&&x.sessions.length); });
+  storni.forEach(function(st){
+    var kand=(db.termine||[]).filter(function(t){
+      if(t.datum!==st.datum) return false;
+      if(!studioPasst(st.studio, t.studio)) return false;
+      if(!_titelAehnlich(st.titel||'', t.titel||'')) return false;
+      var gb=zahl(t.brutto_termin);
+      return gb!=null && Math.abs(gb + zahl(st.brutto)) < 0.005;
+    });
+    if(kand.length!==1) return;
+    st.terminId=kand[0].id;
+    st._korrektur1334={art:'storno', termin:kand[0].id, betrag:zahl(st.brutto)};
+    st._leseHinweise=(st._leseHinweise||[]).concat(['Storno: hebt die gebuchten '+fmtEur(-zahl(st.brutto))+' am '+fd(st.datum)+' auf']);
+  });
+  docs.forEach(function(nf){
+    var b=zahl(nf.brutto);
+    if(b==null || b<=0 || nf.terminId || !nf.datum || (nf.sessions&&nf.sessions.length)) return;
+    var st=docs.filter(function(x){ return x._korrektur1334 && x._korrektur1334.art==='storno' && x.datum===nf.datum
+      && _titelAehnlich(x.titel||'', nf.titel||''); });
+    if(st.length!==1) return;
+    nf.terminId=st[0].terminId;
+    nf._korrektur1334={art:'neu', termin:st[0].terminId, storno:st[0].gutschrift_nr||null};
+    nf._leseHinweise=(nf._leseHinweise||[]).concat(['Neufassung zu Storno '+(st[0].gutschrift_nr||'')+', Differenz '+fmtEur(b+zahl(st[0].brutto))]);
+  });
+}
+
 function _titelAehnlich(a, b){
   try{
     var norm=function(x){ return String(x||'').toLowerCase()
@@ -19542,6 +20137,7 @@ function dokAnalyseDoc(d, key, cb){
               db.dokumente.push(zielDok);
             }
           });
+          try{ _korrekturZuordnen1334((db.dokumente||[]).filter(function(x){ return x.id===d.id || x._splitGroup===d.id; })); }catch(e){ console.warn('[1334]', e); }
           save(db);
           rDokumente();
           // Navigation übernimmt cb() aus dokAnalyseOne — kein eigenes setTimeout nötig
@@ -27035,9 +27631,9 @@ function runIntegrityCheck(silent){
     var _dp1205 = (t.takes==null||t.takes==='') ? null : (parseFloat(t.takes)||0);
     var _ab1205 = (t.takes_abgerechnet==null||t.takes_abgerechnet==='') ? null : (parseFloat(t.takes_abgerechnet)||0);
     if(_dp1205===null || _ab1205===null) return;
-    var _df1205 = _dp1205 - _ab1205;
-    if(!_df1205) return;
-    if(t.differenz_geklaert) return;
+    var _vg1333 = _takesAbrVergleich1333(_dp1205, _ab1205, t);   // Build 1333: gemeinsame Regel mit dem Dispo-Import
+    if(!_vg1333) return;
+    var _df1205 = _vg1333.df;
     // Paketsignaturen. Erster Durchlauf gegen Backup 2026-09-25-1128 brachte 14
     // Befunde, davon 12 Scheinbefunde aus der 1-10-Pauschale — die Bedingung war
     // zu eng. Beide Schreibweisen werden jetzt erkannt:
@@ -27048,14 +27644,8 @@ function runIntegrityCheck(silent){
     //      der Rest wird einzeln gezaehlt (Navy CIS 120→130, Jackass 94→104).
     // Die frueher zusaetzlich verlangte Bedingung Brutto = Grundgage traf nur den
     // reinen Pauschalfall und liess (b) durchrutschen.
-    if(_ab1205 === 10 && _dp1205 <= 10) return;
-    if(_ab1205 === _dp1205 + 10) return;
-    // Steht am Termin keine Dispo-Zahl, gibt es nichts zu vergleichen. Eine 0
-    // heisst hier "nicht erfasst", nicht "null Takes gesprochen".
-    if(_dp1205 === 0) return;
-    var _rt1205 = parseFloat(t.rate_abgerechnet)||parseFloat(t.rate)||0;
-    if(!_rt1205) return;
-    var _eu1205 = Math.abs(Math.round(_df1205 * _rt1205 * 100) / 100);
+    if(_vg1333.eur==null) return;
+    var _eu1205 = _vg1333.eur;
     warnings.push('⚠ Takes Dispo/Abrechnung: '+esc(t.titel||t.studio||'?')+' ('+fd(t.datum)+'): '
       + 'disponiert '+_dp1205+' — abgerechnet '+_ab1205+' — '
       + (_df1205 > 0 ? ('offen '+fmtEur(_eu1205))
