@@ -5662,7 +5662,8 @@ window._BETA_TESTER = (function(){
   // Build 1342: Korrektur als ruhige Karte mit einem Knopf.
   // Build 1343: Neu auslesen als Kreis in der PDF-Blase.
   // Build 1344: Kreis in der PDF-Blase kleiner und dezenter.
-  if(elH) elH.textContent = '1344';
+  // Build 1345: Monatliche Senderrecherche mit Websuche, Zweitverwertung, Jahreslauf zur GVL-Frist.
+  if(elH) elH.textContent = '1345';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -6580,6 +6581,7 @@ function openDetail(id){
     +'<span style="font-size:10px;color:var(--ink3);font-weight:500">'+(window._stammEdit?'fertig':'bearbeiten ›')+'</span></div>'
     +_inlineField(id,'regie','Regie',t.regie||'','text',true)
     +_inlineField(id,'sender','Sender',t.sender||'','text',true)
+    +_zweitZeile1345(t)
     +_inlineField(id,'atelier','Atelier',t.atelier||t.notizen||'','text',true)
     // Build 1184: Episode-Feld nur noch anzeigen, wenn es bereits Inhalt hat.
     // Es fliesst nicht in die GVL: gelesen wird t.episode einzig in
@@ -7916,6 +7918,7 @@ function inlineEditCommit(inp, terminId, field){
   // derselben Produktion UND Staffel (Titel + Staffel), die noch keinen
   // Sender haben. Der Sender wechselt oft pro Staffel → nur gleiche Staffel.
   var _propagiert = 0;
+  if(field === 'sender'){ delete t.sender_quelle; t._senderHand1345 = new Date().toISOString().slice(0,10); }   // Build 1345: eigene Eingabe, nicht mehr "KI"/"Recherche"
   if(field === 'sender' && newVal && t.titel){
     var _prodKey = _senderProdKey(t);
     // Ins Produktions-Gedächtnis speichern → gilt auch für künftige Dispo-Importe
@@ -7928,6 +7931,7 @@ function inlineEditCommit(inp, terminId, field){
       var otherManual = other._manualFields && other._manualFields.indexOf('sender') >= 0;
       if(!other.sender || (!otherManual && other.sender !== newVal)){
         other.sender = newVal;
+        delete other.sender_quelle;   // Build 1345
         if(t.sender_kuerzel) other.sender_kuerzel = t.sender_kuerzel;
         _propagiert++;
       }
@@ -8034,6 +8038,10 @@ function _terminSenderRecherche(t, cb){
 // Schonender Hintergrund-Batch: max. 10 Termine ohne Sender pro App-Start, sequenziell
 // (ein API-Call nach dem anderen, damit die API nicht geflutet wird).
 function _senderBatchRun(){
+  // Build 1345: Der alte Lauf schaetzte bei jedem Start zehn Termine ohne Websuche
+  // (Quelle "KI 85%"). Ersetzt durch den Monatslauf mit Websuche.
+  try{ _senderLauf1345(); }catch(e){}
+  return;
   if(!db.profil || !db.profil.apiKey) return;
   var todo=(db.termine||[]).filter(function(t){ return !t.sender && t.titel; }).slice(0,10);
   if(!todo.length) return;
@@ -8041,6 +8049,257 @@ function _senderBatchRun(){
   (function next(){
     if(i>=todo.length){ if(typeof rTermine==='function') rTermine(); return; }
     _terminSenderRecherche(todo[i++], next);
+  })();
+}
+
+// ── Build 1345: Monatliche Senderrecherche ───────────────────────────────
+// Tim 15.12.2026: Sender sollen per Websuche stimmen, und zwar fuer die DEUTSCHE
+// Fassung der jeweiligen Staffel. Dazu die Zweitverwertung (Kino oder Streaming,
+// spaeter Free TV), weil fuer die GVL die Sendung zaehlt.
+//  - Monatslauf: erster App-Start im neuen Monat, still im Hintergrund, hoechstens
+//    20 Anfragen. a) Produktionen ohne Sender oder nur mit alter KI-Schaetzung,
+//    b) Zweitverwertung fuer Kino-, Streaming- und Pay-TV-Titel, die aelter als
+//    sechs Monate sind, je Titel hoechstens einmal pro Quartal.
+//  - Jahreslauf: sobald die GVL-Erinnerung erscheint (14 Tage vor 31.12.), holt er
+//    nach, was im Jahr nicht drankam (letzte drei Jahre). Erst wenn der Monatslauf
+//    seit sechs Monaten laeuft.
+//  - Erster Start: nur Bestand merken, keine Anfrage. Eine Recherche mit Quelle
+//    "Recherche" (12/2026 von Hand) zaehlt als geprueft, dieser Monat und dieses
+//    Jahr kosten nichts.
+//  - Geschrieben wird nur bei mindestens 90 % und nur mit Websuche. Eigene
+//    Eintraege (von Hand) bleiben unberuehrt.
+var _SENDER_ART1345 = {
+  'KINO':'kino',
+  'Netflix':'stream','Amazon':'stream','Disney+':'stream','Apple TV':'stream','Paramount+':'stream','HBO Max':'stream',
+  'MagentaTV':'stream','RTL+':'stream','Joyn':'stream','Crunchyroll':'stream','WOW':'stream','ARD Mediathek':'stream','ZDFmediathek':'stream',
+  'Sky':'pay','13th Street':'pay','Universal TV':'pay','AXN Black':'pay','AXN White':'pay','Warner TV Comedy':'pay','Warner TV Serie':'pay','Warner TV Film':'pay','Syfy':'pay','Sky One':'pay','Sky Atlantic':'pay',
+  'ARD':'free','Das Erste':'free','ZDF':'free','ZDFneo':'free','ARTE':'free','3sat':'free','Sat.1':'free','Pro7':'free','RTL':'free','VOX':'free',
+  'Kabel Eins':'free','RTLZWEI':'free','Super RTL':'free','Tele 5':'free','sixx':'free','ProSieben Maxx':'free','Nitro':'free','KiKA':'free','ONE':'free','Comedy Central':'free','Nickelodeon':'free','DMAX':'free'
+};
+function _senderName1345(n){
+  n=String(n||'').trim(); if(!n) return '';
+  var k=n.toLowerCase().replace(/\s+/g,' ');
+  var M={'kino':'KINO','cinema':'KINO','prime video':'Amazon','amazon prime':'Amazon','amazon prime video':'Amazon','amazon':'Amazon','apple tv+':'Apple TV','apple tv':'Apple TV','apple':'Apple TV',
+    'max':'HBO Max','hbo':'HBO Max','hbo/max':'HBO Max','hbo max':'HBO Max','disney':'Disney+','disney+':'Disney+','disney plus':'Disney+','paramount':'Paramount+','paramount+':'Paramount+','paramount plus':'Paramount+',
+    'arte':'ARTE','prosieben':'Pro7','pro sieben':'Pro7','pro7':'Pro7','sat1':'Sat.1','sat.1':'Sat.1','kabel 1':'Kabel Eins','kabel eins':'Kabel Eins','rtl2':'RTLZWEI','rtl zwei':'RTLZWEI','rtl+':'RTL+','rtl plus':'RTL+',
+    'magenta tv':'MagentaTV','magentatv':'MagentaTV','wow':'WOW','sky deutschland':'Sky','sky germany':'Sky','das erste':'Das Erste','zdf neo':'ZDFneo','zdfneo':'ZDFneo','netflix':'Netflix','crunchyroll':'Crunchyroll','joyn':'Joyn'};
+  if(M[k]) return M[k];
+  for(var x in _SENDER_ART1345){ if(x.toLowerCase()===k) return x; }
+  return n;
+}
+function _senderArt1345(n){ return _SENDER_ART1345[_senderName1345(n)]||''; }
+function _heute1345(){ return window._testHeute1345 || new Date().toISOString().slice(0,10); }
+function _tageZwischen1345(a,b){ return Math.round((new Date(b)-new Date(a))/864e5); }
+// Produktionstitel ohne Studio-Praefix und Zusaetze ("Interopa / Out of the Kitchen (Pickups)")
+var _STUDIOS1345=/^(eva|ffs|rc|iyuno|interopa|arena|oxygen|eurosync|vsi|mobydok|dmt|bc project|fritzton|studio hamburg|cinephon|tnt|scalamedia|creative sound germany|rekorder studios|berliner synchron|splendid|neue tonfilm|tonfilm)( studios?)?$/i;
+function _prodTitel1345(t){
+  var x=String(t.titel||'');
+  var teile=x.split(/\s+\/\s+/); x=teile[teile.length-1];
+  x=x.replace(/\([^)]*\)/g,' ').replace(/\b\d*\s*(retakes?|pick-?ups?|finals?|nachaufnahmen?|nachsynchro|ads?)\b/ig,' ')
+     .replace(/\b(s|staffel|season)\s*\d+\b/ig,' ').replace(/\s+/g,' ').trim();
+  return x;
+}
+function _istProduktion1345(t){
+  if(!t||!t.titel) return false;
+  var p=_prodTitel1345(t);
+  if(p.length<3) return false;
+  if(_STUDIOS1345.test(p)) return false;
+  if(t.studio && p.toLowerCase()===String(t.studio).trim().toLowerCase()) return false;
+  if(/werbung|h(ö|oe)rspiel|h(ö|oe)rbuch|casting|unterkunft|besichtigung|testversion|podcast|\bdreh\b|imagefilm|\bspot\b/i.test(t.titel)) return false;
+  // Nur echte Synchrontermine: Gage, Takes, Dispo oder Abrechnung
+  return !!((parseFloat(t.rate)||0)>0 || (parseFloat(t.kommgage)||0)>0 || t.takes || (t.gvl_takes_detail&&t.gvl_takes_detail.length) || t.dispoDocId || t.abId);
+}
+function _hatStaffel1345(t){ return !!(t.gvl_staffel || t.gvl_staffel_header || (t.gvl_takes_detail&&t.gvl_takes_detail.length&&t.gvl_takes_detail.some(function(e){return String(e.folge||'0')!=='0';}))); }
+function _prodKey1345(t){ return _prodTitel1345(t).toLowerCase()+'##s'+(_hatStaffel1345(t)?_staffelVonTermin(t):0); }
+function _istHand1345(t){ return !!(t._senderHand1345 || (t._manualFields&&t._manualFields.indexOf('sender')>=0 && !/^Recherche/.test(t.sender_quelle||''))); }
+function _produktionen1345(){
+  var P={};
+  (db.termine||[]).forEach(function(t){
+    if(!_istProduktion1345(t)) return;
+    var k=_prodKey1345(t);
+    if(!P[k]) P[k]={key:k, titel:_prodTitel1345(t), termine:[], von:t.datum||'', bis:t.datum||''};
+    var p=P[k]; p.termine.push(t);
+    if((t.datum||'')<p.von) p.von=t.datum; if((t.datum||'')>p.bis) p.bis=t.datum;
+  });
+  Object.keys(P).forEach(function(k){
+    var p=P[k], z={};
+    p.termine.forEach(function(t){ if(t.sender) z[t.sender]=(z[t.sender]||0)+1; });
+    p.sender=Object.keys(z).sort(function(a,b){return z[b]-z[a];})[0]||'';
+    p.hand=p.termine.some(function(t){ return t.sender && _istHand1345(t); });
+    p.nurKI=!!p.sender && !p.hand && p.termine.every(function(t){ return !t.sender || /^KI/.test(t.sender_quelle||''); });
+    p.recherche=p.termine.some(function(t){ return /^Recherche/.test(t.sender_quelle||''); });
+  });
+  return P;
+}
+function _zweitVon1345(t){
+  try{ var m=db._sender1345&&db._sender1345.p&&db._sender1345.p[_prodKey1345(t)]; return (m&&m.zweit)||[]; }catch(e){ return []; }
+}
+function _zweitZeile1345(t){
+  var z=_zweitVon1345(t); if(!z.length) return '';
+  var ART={free:'Free TV',pay:'Pay-TV',stream:'Streaming'};
+  var txt=z.slice().sort(function(a,b){return (a.seit||'9').localeCompare(b.seit||'9');})
+    .map(function(e){ return esc(e.sender+(ART[e.art]?' · '+ART[e.art]:'')+(e.seit?' · '+e.seit.slice(5,7)+'/'+e.seit.slice(0,4):'')); }).join('<br>');
+  return '<div class="info-row"><div class="ir-key">Später</div><div class="ir-val" style="color:var(--ink2);font-weight:500;text-align:right;line-height:1.5">'+txt+'</div></div>';
+}
+// Letztes JSON-Objekt mit "sender" aus allen Textbloecken (verschachtelt erlaubt)
+function _jsonAusAntwort1345(data){
+  var txt=(data&&data.content||[]).filter(function(b){return b&&b.type==='text';}).map(function(b){return b.text||'';}).join('').replace(/```json|```/g,'');
+  // Von hinten jedes "{" probieren; genommen wird das letzte vollstaendige Objekt mit "wahrsch"
+  // (die Eintraege in "zweit" haben auch "sender", aber kein "wahrsch").
+  for(var i=txt.lastIndexOf('{'); i>=0; i=txt.lastIndexOf('{', i-1)){
+    var tiefe=0, inStr=false, esc2=false;
+    for(var j=i;j<txt.length;j++){
+      var c=txt[j];
+      if(inStr){ if(esc2) esc2=false; else if(c==='\\') esc2=true; else if(c==='"') inStr=false; continue; }
+      if(c==='"') inStr=true; else if(c==='{') tiefe++;
+      else if(c==='}'){ tiefe--; if(tiefe===0){ try{ var o=JSON.parse(txt.slice(i,j+1)); if(o && 'wahrsch' in o && 'sender' in o) return o; }catch(e){} break; } }
+    }
+    if(i===0) break;
+  }
+  throw new Error('kein JSON');
+}
+function _senderPrompt1345(p, nurZweit){
+  var t=p.termine[0], st=_hatStaffel1345(t)?_staffelVonTermin(t):0;
+  var mon=(p.von||'').slice(0,7);
+  var c='Produktion: "'+p.titel+'"'+(st?' (Serie, Staffel '+st+')':' (Film oder Serie, Staffel unbekannt)')+'\n';
+  if(t.studio) c+='Synchronstudio: "'+t.studio+'" (das ist NICHT der Sender)\n';
+  if(t.rolle) c+='Rolle: "'+t.rolle+'"\n';
+  if(mon) c+='Deutsche Synchronfassung aufgenommen ab '+mon.slice(5,7)+'/'+mon.slice(0,4)+'.\n';
+  c+='Der Titel kann ein Arbeitstitel sein oder Tippfehler haben.\n\n';
+  if(nurZweit){
+    c+='Erstveroeffentlichung in Deutschland: '+p.sender+'.\nSuche im Web, ob die deutsche Fassung danach in Deutschland woanders lief oder laeuft (Zweitverwertung), vor allem Free-TV- oder Pay-TV-Ausstrahlungen, auch Streaming nach Kino.\n';
+  } else {
+    c+='Suche im Web, wo die DEUTSCHE Fassung genau dieser Staffel in Deutschland zuerst veroeffentlicht wurde oder wird: Kino, Streamingdienst, Pay-TV oder Free-TV. Der deutsche Erstveroeffentlicher weicht oft vom US-Anbieter ab (Beispiel: in den USA Netflix, in Deutschland zuerst MagentaTV). Suche ausserdem nach spaeteren Auswertungen in Deutschland (Zweitverwertung, zum Beispiel Free TV nach Kino oder Streaming).\n';
+  }
+  c+='\nAntworte am Ende NUR mit JSON:\n{"sender":"Name des deutschen Erstveroeffentlichers, bei Kino KINO","art":"kino|stream|pay|free","wahrsch":0-100,"zweit":[{"sender":"Name","art":"stream|pay|free","seit":"JJJJ-MM"}],"notiz":"kurz"}\n"wahrsch" ehrlich: niedrig, wenn du die Produktion nicht eindeutig findest. "zweit" leer lassen, wenn nichts belegt ist.';
+  return c;
+}
+function _senderAnfrage1345(key, prompt){
+  var hdr={'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'};
+  var body={model:'claude-haiku-4-5-20251001',max_tokens:1200,messages:[{role:'user',content:prompt}],
+    tools:[{type:'web_search_20250305',name:'web_search',max_uses:3}]};
+  return fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:hdr,body:JSON.stringify(body)}).then(function(r){return r.json();});
+}
+function _zweitMischen1345(alt, neu, erst){
+  var out=(alt||[]).slice();
+  (neu||[]).forEach(function(e){
+    var s=_senderName1345(e&&e.sender); if(!s || s===erst) return;
+    var art=e.art||_senderArt1345(s);
+    if(['free','pay','stream'].indexOf(art)<0) return;
+    var seit=/^\d{4}-\d{2}$/.test(e.seit||'')?e.seit:'';
+    var da=out.find(function(o){return o.sender===s;});
+    if(da){ if(seit && (!da.seit||seit<da.seit)) da.seit=seit; }
+    else out.push({sender:s, art:art, seit:seit});
+  });
+  return out;
+}
+function _senderErgebnis1345(p, j, nurZweit){
+  var S=db._sender1345, heute=_heute1345(), m=S.p[p.key]||(S.p[p.key]={});
+  var schreib=0;
+  if(!nurZweit){
+    m.s=heute;
+    var name=_senderName1345(j.sender), w=+j.wahrsch||0;
+    if(name && w>=90 && !/unbekannt|unklar/i.test(name)){
+      m.sErg=name; m.art=j.art||_senderArt1345(name)||m.art||'';
+      var q='Recherche '+heute.slice(5,7)+'/'+heute.slice(0,4);
+      p.termine.forEach(function(t){
+        if(t.sender && _istHand1345(t)) return;          // eigene Eintraege bleiben
+        if(t.sender===name && /^Recherche/.test(t.sender_quelle||'')) return;
+        if(t.sender && t.sender!==name) t.sender_vorher1345=t.sender;
+        t.sender=name; t.sender_quelle=q; schreib++;
+        if(!db._senderProProduktion) db._senderProProduktion={};
+        db._senderProProduktion[_senderProdKey(t)]={sender:name,kuerzel:null};
+      });
+      p.sender=name;
+    } else { m.sErg=null; }
+  }
+  m.z=heute;
+  m.zweit=_zweitMischen1345(m.zweit, j.zweit, p.sender||m.sErg);
+  return schreib;
+}
+function _gvlFensterOffen1345(){
+  try{
+    var h=new Date(_heute1345()); h.setHours(0,0,0,0);
+    var f=_naechsteFristen().concat([{typ:'gvl',datum:new Date(h.getFullYear(),11,31)}]).filter(function(x){return x.typ==='gvl' && x.datum>=h;}).sort(function(x,y){return x.datum-y.datum;})[0];
+    if(!f) return false;
+    var tage=Math.round((f.datum-h)/864e5);
+    return tage>=0 && tage<=14;
+  }catch(e){ return false; }
+}
+// Auswahl: welche Produktionen dran sind
+function _senderAuswahl1345(art){
+  var S=db._sender1345, heute=_heute1345(), P=_produktionen1345(), a=[], b=[];
+  var jahrGrenze=(parseInt(heute.slice(0,4))-2)+'-01-01';
+  Object.keys(P).forEach(function(k){
+    var p=P[k], m=S.p[k]||{};
+    if(art==='jahr' && p.bis<jahrGrenze) return;
+    // a) Sender fehlt oder nur alte KI-Schaetzung
+    if(!p.sender || p.nurKI){
+      var warte=art==='jahr'?90:180;
+      if(!m.s || _tageZwischen1345(m.s,heute)>=warte) a.push(p);
+      return;
+    }
+    // b) Zweitverwertung: Kino, Streaming, Pay-TV; aelter als sechs Monate
+    var pa=_senderArt1345(p.sender)||m.art||'';
+    if(pa==='free') return;
+    if(_tageZwischen1345(p.von,heute)<182) return;
+    var zw=art==='jahr'?60:90;
+    if(!m.z || _tageZwischen1345(m.z,heute)>=zw) b.push(p);
+  });
+  a.sort(function(x,y){ return (y.bis||'').localeCompare(x.bis||''); });
+  b.sort(function(x,y){ return ((S.p[x.key]||{}).z||'').localeCompare((S.p[y.key]||{}).z||'') || (y.bis||'').localeCompare(x.bis||''); });
+  if(art==='jahr') return {a:a.slice(0,120), b:b.slice(0,120)};
+  a=a.slice(0,15); b=b.slice(0,20-a.length);
+  return {a:a, b:b};
+}
+function _senderErsterStart1345(){
+  var heute=_heute1345(), P=_produktionen1345(), S={start:heute, monat:heute.slice(0,7), jahr:'', p:{}, log:[]};
+  var recherche=Object.keys(P).some(function(k){ return P[k].recherche; });
+  Object.keys(P).forEach(function(k){
+    var p=P[k];
+    if(p.recherche) S.p[k]={s:heute, sErg:p.sender, art:_senderArt1345(p.sender)};
+    else if(recherche && !p.sender) S.p[k]={s:heute, sErg:null};   // in der Recherche 12/2026 ohne Treffer
+  });
+  db._sender1345=S; save(db);
+}
+function _senderLauf1345(){
+  if(window._senderLaeuft1345) return;
+  if(!db.termine) return;
+  if(!db._sender1345 || !db._sender1345.p){ _senderErsterStart1345(); return; }
+  var key=(db.profil&&db.profil.apiKey)||localStorage.getItem('anthropic_api_key')||'';
+  if(!key || navigator.onLine===false) return;
+  var S=db._sender1345, heute=_heute1345(), art=null;
+  if(_gvlFensterOffen1345() && S.jahr!==heute.slice(0,4) && _tageZwischen1345(S.start,heute)>=182) art='jahr';
+  else if(S.monat!==heute.slice(0,7)) art='monat';
+  if(!art) return;
+  if(art==='jahr'){ S.jahr=heute.slice(0,4); S.monat=heute.slice(0,7); } else S.monat=heute.slice(0,7);
+  save(db);
+  var wahl=_senderAuswahl1345(art);
+  var liste=wahl.a.map(function(p){return [p,false];}).concat(wahl.b.map(function(p){return [p,true];}));
+  if(!liste.length) return;
+  window._senderLaeuft1345=true;
+  var i=0, geschrieben=0, anfragen=0, fehler='';
+  function fertig(){
+    window._senderLaeuft1345=false;
+    S.log=(S.log||[]).concat([{datum:heute, art:art, anfragen:anfragen, termine:geschrieben, fehler:fehler||undefined}]).slice(-24);
+    save(db);
+    if(geschrieben){ try{ if(typeof rTermine==='function') rTermine(); }catch(e){} showToast('Sender für '+geschrieben+(geschrieben===1?' Termin':' Termine')+' ergänzt'); }
+  }
+  (function weiter(){
+    if(i>=liste.length) return fertig();
+    var p=liste[i][0], nurZweit=liste[i][1]; i++; anfragen++;
+    _senderAnfrage1345(key, _senderPrompt1345(p, nurZweit)).then(function(data){
+      if(data && data.error){
+        var e=data.error;
+        if(e.type==='invalid_request_error' && /web[ _-]?search|tool/i.test(e.message||'')) fehler='websuche_aus';
+        else fehler=e.type||'api';
+        return fertig();                                 // ohne Websuche wird nichts geraten
+      }
+      try{ geschrieben+=_senderErgebnis1345(p, _jsonAusAntwort1345(data), nurZweit); }
+      catch(err){ var m=S.p[p.key]||(S.p[p.key]={}); if(!nurZweit) m.s=heute; m.z=heute; }
+      save(db);
+      setTimeout(weiter, window._testHeute1345?10:1500);
+    }).catch(function(){ fehler='netz'; fertig(); });
   })();
 }
 
@@ -31276,6 +31535,7 @@ function suchHL(text,q){
   // Build 930: Auto-Sync ENTKOPPELT vom Boot-Pfad — App ist sofort interaktiv,
   // Import laeuft im naechsten Idle-Frame nach (kein Ruckeln am Start).
   (window.requestIdleCallback||function(f){setTimeout(f,400);})(function(){ autoSyncBootFetch(); });
+  setTimeout(function(){ try{ _senderLauf1345(); }catch(e){} }, 9000);   // Build 1345
   updateMahnBadgeOnLoad();
   _updateHolviAbgleichBadge();
   // Build 733: V2-Sync beim App-Start — räumt Altlasten auf
