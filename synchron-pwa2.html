@@ -5658,7 +5658,11 @@ window._BETA_TESTER = (function(){
   // Build 1338: Recherche-Knopf mit Websuche (_gageRechercheAnfrage1338).
   // Build 1339: Selbst-Pruefung, '…und N weitere' klappt auf.
   // Build 1340: Selbst-Pruefung ohne Fehlalarme bei Storno/Neufassung und Paket inkl. 10 Takes.
-  if(elH) elH.textContent = '1340';
+  // Build 1341: Knopf 'Korrektur buchen' (korrekturBuchen1341).
+  // Build 1342: Korrektur als ruhige Karte mit einem Knopf.
+  // Build 1343: Neu auslesen als Kreis in der PDF-Blase.
+  // Build 1344: Kreis in der PDF-Blase kleiner und dezenter.
+  if(elH) elH.textContent = '1344';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -9643,6 +9647,96 @@ function _auslagenOhneTermin1328(d){
   return true;
 }
 
+// ── Build 1341: Korrektur in einem Schritt buchen ─────────────────────────
+// Tim 15.12.2026 (Cinephon 1384 Nov, Dexter): Storno und Neufassung mussten einzeln bestaetigt werden,
+// und nur in der Reihenfolge Storno -> Neufassung stand der Termin danach richtig. Andersherum blieben
+// -80 / 4,00 aus dem Storno am Termin stehen. Der Knopf bucht das Paar immer in dieser Reihenfolge,
+// auf genau dem Weg, den Tim antippen wuerde (dokBestaetigenMitTermin + saveMergeChanges), zieht
+// brutto_termin und gutschrift_nr auf die Neufassung nach und legt EINEN Rueckgaengig-Schritt an.
+function _korrekturPaar1341(dokId){
+  var d=(db.dokumente||[]).find(function(x){ return x.id===dokId; });
+  if(!d || !d._korrektur1334 || d.bestaetigt) return null;
+  var tid=d._korrektur1334.termin;
+  var docs=db.dokumente||[];
+  var st=docs.filter(function(x){ return !x.bestaetigt && x._korrektur1334 && x._korrektur1334.art==='storno' && x._korrektur1334.termin===tid; });
+  if(st.length!==1) return null;
+  var nf=docs.filter(function(x){ return !x.bestaetigt && x._korrektur1334 && x._korrektur1334.art==='neu' && x._korrektur1334.termin===tid
+    && (x._korrektur1334.storno||null)===(st[0].gutschrift_nr||null); });
+  if(nf.length!==1) return null;
+  var t=(db.termine||[]).find(function(x){ return x.id===tid; });
+  if(!t) return null;
+  var bs=_selbstBewertung1319(st[0]), bn=_selbstBewertung1319(nf[0]);
+  if(bs.korrektur!=='storno') return null;
+  // Neufassung: erlaubt sind nur Abweichungen zur Dispo (die stehen im Kasten und am Termin weiter)
+  if(!bn.korrektur && !(bn.gruende||[]).every(function(g){ return /Differenz zur Dispo/.test(g); })) return null;
+  return {storno:st[0], neu:nf[0], termin:t,
+    diff: Math.round(((parseFloat(nf[0].brutto)||0)+(parseFloat(st[0].brutto)||0))*100)/100,
+    hinweise: bn.gruende||[]};
+}
+var _korrLaeuft1341=false;
+async function korrekturBuchen1341(dokId){
+  if(_korrLaeuft1341) return false;
+  var p=_korrekturPaar1341(dokId);
+  if(!p){ showToast('Storno und Neufassung nicht vollständig'); return false; }
+  var t=p.termin, tid=t.id;
+  if(!confirm('Korrektur übernehmen?\n\n'+(t.titel||'')+', '+fd(t.datum)+': '+(p.diff>=0?'+':'')+fmtEur(p.diff))) return false;
+  _korrLaeuft1341=true;
+  var snap=null;
+  var bilder={};
+  try{ snap={actionId:null,_ts:0,db:_snapshotOhneBilder(db),dbv2:_snapshotOhneBilder(dbv2)};
+    (db.dokumente||[]).forEach(function(x){ bilder[x.id]={dataURL:x.dataURL, thumb:x.thumb, pageImages:x.pageImages}; }); }catch(e){}
+  var ok=true, fehler='';
+  try{
+    var reihe=[p.storno.id, p.neu.id];
+    for(var i=0;i<reihe.length;i++){
+      var id=reihe[i];
+      try{ dokDetailClose(); }catch(e){}
+      try{ var dp0=document.getElementById('detail-panel'); if(dp0) dp0.classList.remove('open'); }catch(e){}
+      ctid=null;
+      dokOpenDetail(id);
+      await _selbstWarte1320(function(){ return _dokCurrentId===id; }, 4000);
+      await _selbstPause1320(250);
+      dokBestaetigenMitTermin(id, tid);
+      var offen=await _selbstWarte1320(function(){ return ctid===tid; }, 5000);
+      if(!offen){ ok=false; fehler='Termin ließ sich nicht öffnen'; break; }
+      await _selbstPause1320(200);
+      saveMergeChanges();
+      await _selbstPause1320(500);
+      var dx=(db.dokumente||[]).find(function(x){ return x.id===id; });
+      if(!dx || !dx.bestaetigt){ ok=false; fehler='Beleg nicht bestätigt'; break; }
+    }
+    if(ok){
+      var t2=(db.termine||[]).find(function(x){ return x.id===tid; });
+      if(t2){
+        t2.brutto_termin=parseFloat(p.neu.brutto)||t2.brutto_termin;
+        if(p.neu.gutschrift_nr) t2.gutschrift_nr=p.neu.gutschrift_nr;
+        t2._korrektur1341={am:new Date().toISOString(), storno:p.storno.gutschrift_nr||null, neu:p.neu.gutschrift_nr||null, diff:p.diff};
+      }
+      try{ saveV2(dbv2); }catch(e){}
+      save(db);
+      if(snap){ snap._ts=Date.now(); _pendingSnapshot=snap; }
+      logAction('korrektur_gebucht','Korrektur gebucht · '+fd(t.datum)+' '+(t.titel||'')+' · '+(p.storno.gutschrift_nr||'')+' + '+(p.neu.gutschrift_nr||'')+' · '+fmtEur(p.diff),
+        {terminId:tid, storno:p.storno.id, neu:p.neu.id});
+    }
+  } catch(e){ ok=false; fehler=e.message; }
+  finally{ _korrLaeuft1341=false; }
+  if(!ok){
+    // halb gebucht darf nicht stehen bleiben: auf den Stand vor dem Knopf zurueck
+    try{ if(snap){
+      var nd=JSON.parse(JSON.stringify(snap.db));
+      (nd.dokumente||[]).forEach(function(x){ var bb=bilder[x.id]; if(!bb) return;
+        if(bb.dataURL!=null) x.dataURL=bb.dataURL; if(bb.thumb!=null) x.thumb=bb.thumb; if(bb.pageImages!=null) x.pageImages=bb.pageImages; });
+      db=nd; dbv2=JSON.parse(JSON.stringify(snap.dbv2)); save(db); saveV2(dbv2); } }catch(e){}
+    showToast('Korrektur nicht übernommen, bitte nochmal versuchen');
+    try{ switchView('dokumente'); rDokumente(); }catch(e){}
+    return false;
+  }
+  try{ dokDetailClose(); }catch(e){}
+  try{ switchView('termine'); openDetail(tid); }catch(e){}
+  showToast('Korrektur übernommen · '+(p.diff>=0?'+':'')+fmtEur(p.diff));
+  return true;
+}
+
 function _selbstBewertung1319(d){
   var g = [], ok = [];
   function nein(x){ g.push(x); }
@@ -9916,6 +10010,8 @@ function _selbstListenZeile1321(d){
     if(!d || (d.typ!=='abrechn' && d.typ!=='monats_abrechn')) return '';
     if(d.bestaetigt) return d._selbstGebucht1320 ? '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">selbst gebucht</div>' : '';
     if(d.brutto==null || d.brutto==='') return '';
+    try{ var kp = d._korrektur1334 ? _korrekturPaar1341(d.id) : null;   // Build 1342
+      if(kp) return '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">Korrektur · '+(kp.diff>=0?'+':'')+fmtEur(kp.diff)+'</div>'; }catch(e){}
     var b = _selbstBewertung1319(d);
     if(b.auto) return '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">eindeutig</div>';
     if(b.korrektur) return '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">'+(b.korrektur==='storno'?'Storno passt':'Neufassung passt')+', bitte bestätigen</div>';
@@ -21618,8 +21714,12 @@ function dokOpenDetail(id, _keepEdit){
         body+='</div>';
         body+='</div>';
       } else {
-        body+='<div style="background:var(--cream2);border-radius:8px;padding:14px;margin-bottom:12px;font-size:13px;color:#555;text-align:center">'+esc(d.dateiname||'PDF-Dokument')+'</div>';
-        body+=_pdfNeuLesenKnopf1310(d.id, 'PDF ist nicht mehr im Speicher. Zum neu Auslesen die Datei nochmal wählen.');   // Build 1310
+        // Build 1343: Neu-auslesen-Kreis rechts in der Dateiblase, wie in der PDF-Vorschau. Ohne Erklaertext und Extra-Knopf.
+        body+='<div style="position:relative;background:var(--cream2);border-radius:8px;padding:14px 52px;margin-bottom:12px;font-size:13px;color:#555;text-align:center;min-height:20px">'+esc(d.dateiname||'PDF-Dokument')
+          // Build 1344: kleiner und dezent (26 px, fast transparent, Pfeil grau)
+          +_pdfNeuLesenKreis1310(d.id).replace('bottom:8px;right:8px;width:34px;height:34px;border-radius:50%;background:rgba(28,27,25,.62);','top:50%;right:10px;margin-top:-13px;width:26px;height:26px;border-radius:50%;background:rgba(28,27,25,.06);')
+              .replace('width="19" height="19"','width="14" height="14"').replace('stroke="#fff" stroke-width="1.9"','stroke="#8A857C" stroke-width="2"')
+          +'</div>';
       }
     }
     // Analyse-Button: beim ersten Mal "KI Analyse", danach "Nochmal analysieren"
@@ -22533,8 +22633,11 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
     }
   }
 
+  // Build 1342: erkannte Korrektur (Storno + Neufassung) zeigt nur noch eine ruhige Karte, keine Pruefkaesten
+  var _kp1342 = null;
+  try{ if(d && !d.bestaetigt && d._korrektur1334) _kp1342 = _korrekturPaar1341(d.id); }catch(e){ _kp1342 = null; }
   // Build 1263: Herkunft und Prueffhinweise des Offline-Lesers sichtbar machen
-  if(d && d._offlineGelesen && d.awaitConfirm){
+  if(d && d._offlineGelesen && d.awaitConfirm && !_kp1342){
     var _lh = (d._leseHinweise||[]).filter(function(h){ return h.indexOf('Ausstellungsdatum nicht im Beleg')<0; });
     var _ad = (d._leseHinweise||[]).some(function(h){ return h.indexOf('Ausstellungsdatum nicht im Beleg')>=0; });
     body = '<div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:'+(_lh.length?'#f6ead9':'#eef0ea')+';font-size:12.5px;line-height:1.45;color:#201E1A">'
@@ -22557,6 +22660,17 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
   // Build 1319: Selbst-Pruefung sichtbar (Schritt 2, Teil 1). Bucht nichts, sagt nur, ob die App diesen Beleg
   // selbst buchen wuerde und warum nicht. Erst nach dem Lesen (typ gesetzt, Werte da).
   try{
+    if(_kp1342){
+      var _kt1342 = _kp1342.termin;
+      body = '<div style="margin:0 0 14px;padding:14px 16px;border-radius:14px;background:var(--card);border:1px solid rgba(0,0,0,.06)">'
+        + '<div style="display:flex;justify-content:space-between;align-items:baseline">'
+        +   '<span style="font-size:13px;color:var(--ink2)">Korrektur</span>'
+        +   '<span style="font-size:17px;font-weight:600;color:var(--accent)">'+(_kp1342.diff>=0?'+':'')+fmtEur(_kp1342.diff)+'</span>'
+        + '</div>'
+        + '<div style="font-size:12px;color:var(--ink3);margin-top:2px">'+esc(_kt1342.titel||'')+' · '+esc(fd(_kt1342.datum).slice(0,6))+'</div>'
+        + '<button type="button" onclick="korrekturBuchen1341(\''+d.id+'\')" style="display:block;width:100%;margin-top:12px;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:11px;font-size:14px;font-weight:600;cursor:pointer;touch-action:manipulation">Übernehmen</button>'
+        + '</div>' + body;
+    } else
     if(d && !d.bestaetigt && (d.typ==='abrechn'||d.typ==='monats_abrechn') && (d.brutto!=null && d.brutto!=='')){
       var _sb1319 = _selbstBewertung1319(d);
       body = '<div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:'+((_sb1319.auto||_sb1319.korrektur)?'#e8efe6':'#f6ead9')+';font-size:12.5px;line-height:1.45;color:#201E1A">'
@@ -22572,6 +22686,10 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
                   ? '<span style="display:none">' + _sb1319.gruende.slice(4).map(function(x){ return '<br>'+esc(x); }).join('') + '</span>'
                     + '<span role="button" onclick="this.previousElementSibling.style.display=\'inline\';this.style.display=\'none\'" style="color:var(--accent);font-weight:700;cursor:pointer;touch-action:manipulation;padding:4px 0;display:block">…und '+(_sb1319.gruende.length-4)+' weitere anzeigen</span>'
                   : ''))
+        + (function(){ try{ var kp=_korrekturPaar1341(d.id); if(!kp) return '';
+            return '<button type="button" onclick="korrekturBuchen1341(\''+d.id+'\')" style="display:block;width:100%;margin-top:9px;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation">Korrektur buchen · '+(kp.diff>=0?'+':'')+fmtEur(kp.diff)+'</button>'
+              + '<div style="font-size:10.5px;opacity:.7;margin-top:4px">Bucht Storno '+esc(kp.storno.gutschrift_nr||'')+' und Neufassung '+esc(kp.neu.gutschrift_nr||'')+' zusammen, in der richtigen Reihenfolge.</div>';
+          }catch(e){ return ''; } })()
         + '<div style="font-size:10.5px;opacity:.6;margin-top:3px">Selbst-Prüfung, noch ohne automatische Buchung</div>'
         + '</div>' + body;
     }
