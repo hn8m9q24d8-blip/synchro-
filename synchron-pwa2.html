@@ -5648,7 +5648,14 @@ window._BETA_TESTER = (function(){
   //     Daten-Check (10er-Pauschale, Pauschale + Einzeltakes, geklaerte Differenzen), mit Euro-Betrag.
   // Build 1334: Storno + Neufassung (SESAM-Studios) werden dem schon abgerechneten Termin
   //     zugeordnet, wenn das Storno centgenau dem gebuchten Betrag entspricht.
-  if(elH) elH.textContent = '1334';
+  // Build 1335: Termin-Karte zeigt "nachgefragt am …" statt "prüfen / mahnen", sobald im Detail
+  //     "Beim Studio nachgefragt" gesetzt ist; rot erst wieder, wenn die Erinnerung fällig ist.
+  // Build 1336: Nachfragen sichtbar machen. "Offene Honorare" zeigt auch wartende Nachfragen mit
+  //     Erinnerungsdatum, die rote Zahl zaehlt faellige Nachfragen schon beim Start, und "Heute"
+  //     zeigt faellige Nachfragen als gruenen Hinweis (Kreis bleibt unberuehrt).
+  // Build 1337: "Offene Honorare" schlank: Zusammenfassung, drei Bereiche, eine Zeile je Eintrag,
+  //     Unbezahlt nach Studio gruppiert mit einer Erinnerung je Studio; Heute-Hinweis kurz.
+  if(elH) elH.textContent = '1337';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -6189,6 +6196,16 @@ function tCard(t){
     // Build 734: Differenz-Hinweis fürs Mahnwesen — nur bei Einzelzeile, nicht bei Sammel-GS
     if(!diffOk && !ab._v2IstTeilVonSammel && !(ab._aufgeteiltN>0) && !t.differenz_geklaert){
       var diffSign = diffBetrag>0 ? '+' : '';
+      // Build 1335: Karte zeigt denselben Stand wie das Detail. Nach "Beim Studio nachgefragt"
+      // ruhig in Braun mit Datum; erst wenn die 4 Wochen um sind, wieder rot mit "Erinnerung fällig".
+      if(t.nachgefragt_am){
+        var _nfFaellig1335 = (_nachfrageFaellig1312(t)||'') <= today();
+        var _nfAm1335 = fd(String(t.nachgefragt_am).slice(0,10));
+        if(_nfFaellig1335)
+          extraLines+='<div style="font-size:11px;color:var(--red);margin-top:2px;font-weight:600;background:var(--red2);padding:2px 6px;border-radius:6px;display:inline-block">⚠ Differenz '+diffSign+fmtEur(diffBetrag)+' · nachgefragt am '+_nfAm1335+', Erinnerung fällig</div>';
+        else
+          extraLines+='<div style="font-size:11px;color:#8a6a3f;margin-top:2px;font-weight:600;background:#f6efe3;padding:2px 6px;border-radius:6px;display:inline-block">✉ Differenz '+diffSign+fmtEur(diffBetrag)+' · nachgefragt am '+_nfAm1335+'</div>';
+      } else
       extraLines+='<div style="font-size:11px;color:var(--red);margin-top:2px;font-weight:600;background:var(--red2);padding:2px 6px;border-radius:6px;display:inline-block">⚠ Differenz '+diffSign+fmtEur(diffBetrag)+' · prüfen / mahnen</div>';
     }
   }
@@ -13513,6 +13530,11 @@ function rHeute(){
   }catch(e){}
   var _fAufg=''; try{ _fAufg=_fristFaellig()||''; }catch(e){}
   var _fInfo=''; try{ _fInfo=_fristInfo1331()||''; }catch(e){}   // Build 1331
+  // Build 1336: faellige Nachfragen als Hinweis (gruen, haelt den Kreis nicht offen), antippen -> Offene Honorare
+  var _nInfo=''; try{ var _nf1336=_nachfrageErinnerungen1312();
+    if(_nf1336.length) _nInfo=_nf1336.length+' Nachfrage'+(_nf1336.length===1?'':'n')+' fällig';   // Build 1337: kurz
+  }catch(e){}
+  var _nHtml = _nInfo ? '<span class="tInfo" onclick="switchView(\'mahnwesen\')" style="cursor:pointer">'+_nInfo+' ›</span>' : '';
   if(_fAufg && _fAufg.indexOf('Umsatzsteuer')>=0){
     var _qwH=(db.profil&&db.profil.voranm==='quartalsweise');
     if(!_qwH && _ustBetragVal!=null){ _fAufg=_fAufg+' · <span class="n">'+fmtEur(_ustBetragVal)+'</span>'; }
@@ -13576,7 +13598,7 @@ function rHeute(){
       zt.className='zt zitat';
       zt.textContent=_zp[0];
       zs.className='zs';
-      zs.innerHTML = '<span style="color:var(--ink3)">— '+_zp[1]+'</span>' + (ustTxt ? '<br>'+ustTxt : '') + (_fInfo ? '<br><span class="tInfo">'+_fInfo+'</span>' : '');
+      zs.innerHTML = '<span style="color:var(--ink3)">— '+_zp[1]+'</span>' + (ustTxt ? '<br>'+ustTxt : '') + (_fInfo ? '<br><span class="tInfo">'+_fInfo+'</span>' : '') + (_nHtml ? '<br>'+_nHtml : '');
     }else{
       zt.className='zt';
       zt.textContent='Fast alles erfasst.';
@@ -13585,6 +13607,7 @@ function rHeute(){
       if(offenBank>0) parts.push('<span class="tBank">'+offenBank+' '+(offenBank!==1?'Eingänge':'Eingang')+' offen</span>');
       if(offenDok>0) parts.push('<span class="tDok">'+offenDok+' Beleg'+(offenDok!==1?'e':'')+' unbestätigt</span>');
       if(_fInfo) parts.push('<span class="tInfo">'+_fInfo+'</span>');   // Build 1331
+      if(_nHtml) parts.push(_nHtml);                                     // Build 1336
       zs.className='zs todo';
       zs.innerHTML = parts.join('<br>') + (ustTxt ? '<br>'+ustTxt : '');
     }
@@ -27128,106 +27151,193 @@ function _mahnOffeneBelege(){
 }
 
 function rMahnwesen(){
+  // Build 1337: "Offene Honorare" schlank. Eine Zusammenfassung oben, drei Bereiche
+  // (Zu tun, Nachgefragt · wartet, Unbezahlt nach Studio), eine Zeile je Eintrag.
+  // Unbezahlte Gutschriften sind nach Studio gruppiert, antippen klappt sie auf; eine
+  // Zahlungserinnerung je Studio fuer alle offenen Gutschriften. Datenquellen unveraendert:
+  // _mahnOffeneBelege, _zahlErwartung1305, _nachfrageErinnerungen1312, db.mahnLog.
   var el = document.getElementById('mahn-scroll');
   if(!el) return;
-
   var heuteMs = new Date(today()).getTime();
   var offen = _mahnOffeneBelege();
-  var _nf1312 = []; try{ _nf1312 = _nachfrageErinnerungen1312(); }catch(e){}   // Build 1312
-  _updateMahnBadge(offen.length + _nf1312.length);
+  var faellig = []; try{ faellig = _nachfrageErinnerungen1312(); }catch(e){}
+  var warten = (db.termine||[]).filter(function(t){
+    try{ return t && t.nachgefragt_am && _nachfrageFaellig1312(t) > today() && _differenzOffen1312(t); }catch(e){ return false; }
+  });
+  _updateMahnBadge(offen.length + faellig.length);
 
-  var _nfHtml1312 = '';
-  if(_nf1312.length){
-    _nfHtml1312 += '<div style="font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--ink3);font-weight:700;margin:2px 2px 8px">Nachgefragt, noch keine Korrektur ('+_nf1312.length+')</div>';
-    _nf1312.forEach(function(t){
-      var tage = Math.floor((heuteMs - new Date(String(t.nachgefragt_am).slice(0,10)).getTime())/86400000);
-      _nfHtml1312 += '<div style="background:var(--orange2);border:1.5px solid #e7dbc6;border-radius:12px;padding:12px 14px;margin-bottom:10px">'
-        +'<div style="font-size:14px;font-weight:800">'+esc(t.titel||'Termin')+'</div>'
-        +'<div style="font-size:11px;color:#666;margin-top:1px">'+esc(t.studio||'')+(t.datum?' · '+fd(t.datum):'')+(t.gutschrift_nr?' · '+esc(t.gutschrift_nr):'')+'</div>'
-        +'<div style="font-size:11px;color:#8a6a3f;margin:6px 0 8px">Abrechnungs-Differenz, nachgefragt am '+fd(String(t.nachgefragt_am).slice(0,10))+' ('+tage+' Tage her)</div>'
-        +'<div style="display:flex;gap:8px">'
-        +'<button type="button" onclick="openDetail(\''+t.id+'\');switchView(\'termine\')" style="flex:1;background:var(--cream2);color:var(--ink);border:none;border-radius:8px;padding:9px;font-size:12px;font-weight:700;cursor:pointer">Termin öffnen</button>'
-        +'<button type="button" onclick="terminNachgefragt1312(\''+t.id+'\',true)" style="flex:1;background:#fff;color:#8a6a3f;border:1.5px solid #e7dbc6;border-radius:8px;padding:9px;font-size:12px;font-weight:700;cursor:pointer">✉ Erneut nachgefragt</button>'
-        +'</div></div>';
-    });
-    if(offen.length) _nfHtml1312 += '<div style="height:8px"></div>';
-  }
-  if(!offen.length && _nfHtml1312){ el.innerHTML = _nfHtml1312; return; }
-
-  if(!offen.length){
-    el.innerHTML = '<div class="empty-state">'
-      +'<div class="empty-icon">✓</div>'
-      +'<div class="empty-title">Alles bezahlt</div>'
-      +'<div class="empty-sub">Keine überfälligen Forderungen</div>'
-      +'</div>';
+  if(!offen.length && !faellig.length && !warten.length){
+    el.innerHTML = '<div class="empty-state"><div class="empty-icon">✓</div><div class="empty-title">Alles bezahlt</div>'
+      +'<div class="empty-sub">Keine überfälligen Forderungen</div></div>';
     return;
   }
 
-  // Älteste Fälligkeit zuerst
-  offen.sort(function(a,b){ return _mahnFaelligDatum(a) < _mahnFaelligDatum(b) ? -1 : 1; });
-  var _vorspann1312 = _nfHtml1312;   // Build 1312
+  var C = {hair:'var(--hair)', ink3:'var(--ink3)', rot:'#B5534A', warm:'#C9A386', grau:'#B9B4AA', braun:'#8a6a3f'};
+  var punkt = function(farbe){ return '<span style="width:8px;height:8px;border-radius:50%;flex:none;background:'+farbe+'"></span>'; };
+  var label = function(txt){ return '<div style="font-size:10.5px;letter-spacing:.8px;text-transform:uppercase;color:var(--ink3);font-weight:700;margin:16px 4px 6px">'+txt+'</div>'; };
+  var karteAuf = '<div style="background:var(--paper2);border:1px solid var(--hair);border-radius:14px;overflow:hidden">';
+  var zeile = function(onclick, farbe, titel, sub, rechtsOben, rechtsUnten, ersteZeile){
+    return '<div onclick="'+onclick+'" style="display:flex;align-items:center;gap:12px;padding:12px 14px;cursor:pointer;'+(ersteZeile?'':'border-top:1px solid var(--hair);')+'">'
+      +punkt(farbe)
+      +'<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+titel+'</div>'
+      +'<div style="font-size:11.5px;color:var(--ink3);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+sub+'</div></div>'
+      +'<div style="text-align:right;flex:none">'+(rechtsOben||'')+(rechtsUnten?'<div style="font-size:11.5px;color:var(--ink3);margin-top:1px">'+rechtsUnten+'</div>':'')+'</div></div>';
+  };
+  var betragHtml = function(v){ return '<div style="font-size:14px;font-weight:600;color:var(--ink)">'+fmtEur(v)+'</div>'; };
+  var _jahr = today().slice(0,4);
+  var kurz = function(iso){ if(!iso) return ''; var f=fd(iso); return String(iso).slice(0,4)===_jahr ? f.slice(0,6) : f.slice(0,6)+f.slice(8); };   // fremdes Jahr: 18.09.25
 
-  var _nMahnbar1305 = offen.filter(function(ab){ var e=_zahlErwartung1305(ab); return e && e.mahnbar; }).length;
-  var html = _vorspann1312 + '<div style="background:var(--red2);border:1.5px solid #e3c4c0;border-radius:12px;padding:12px 14px;margin-bottom:16px">'
-    +'<div style="font-size:13px;font-weight:800;color:var(--orange);margin-bottom:3px">⚠ '+offen.length+' ausstehende Zahlung'+(offen.length>1?'en':'')+'</div>'
-    +(_nMahnbar1305 ? '<div style="font-size:11px;color:#8a6a3f">Studios sind gesetzlich zur Zahlung binnen 30 Tagen verpflichtet (§ 271a BGB).</div>' : '')
-    +'</div>';
-
+  // ── Unbezahlt: nach Studio gruppieren ──
+  var gruppen = {}, reihenfolge = [], summe = 0;
   offen.forEach(function(ab){
-    try {
-      var studio = _mahnBelegStudio(ab);
-      var links  = (dbv2.abrechnung_termin_links||[]).filter(function(l){return l.abrechnung_id===ab.id;});
-      var titel=[], ersterTerminId=null;
-      links.forEach(function(l){
-        if(!ersterTerminId) ersterTerminId = l.termin_id;
-        var t=(db.termine||[]).find(function(x){return x.id===l.termin_id;});
-        if(t && t.titel && titel.indexOf(t.titel)<0) titel.push(t.titel);
-      });
-      var fd0 = _mahnFaelligDatum(ab);
-      var _erw = _zahlErwartung1305(ab) || {faellig:fd0, betrag:parseFloat(ab.brutto)||0, mahnbar:true, art:'studio'};   // Build 1305
-      var faelligAm = new Date(_erw.faellig);
-      var tageSeit = Math.floor((heuteMs - faelligAm.getTime())/86400000);
-      var brutto = _erw.betrag;
-      var titelTxt = titel.length
-        ? (titel[0] + (titel.length>1 ? ' + '+(titel.length-1)+' weitere' : ''))
-        : (ab.beleg_nr ? 'Beleg '+ab.beleg_nr : (studio||'Forderung'));
-
-      var dringlichkeit = tageSeit <= 14 ? 'var(--orange)' : tageSeit <= 30 ? 'var(--red)' : 'var(--red)';
-      var bgCol = tageSeit <= 14 ? 'var(--orange2)' : 'var(--red2)';
-      var _mlog = _mahnLogGet(ab);
-      var _gemahnt = _mlog.length > 0;
-      var _mlogLabel = _mlog.length
-        ? '✉ '+(_mlog.length>1 ? _mlog.length+'× gemahnt · zuletzt '+fd(_mlog[_mlog.length-1]) : 'Gemahnt am '+fd(_mlog[0]))
-        : '';
-
-      html += '<div style="background:'+bgCol+';border:1.5px solid #e3c4c0;border-radius:12px;padding:14px;margin-bottom:10px">'
-        +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:6px">'
-        +'<div>'
-        +'<div style="font-size:14px;font-weight:900">'+esc(titelTxt)+'</div>'
-        +'<div style="font-size:11px;color:#666;margin-top:1px">'+esc(studio)+(fd0?' · '+fd(fd0):'')+'</div>'
-        +(ab.beleg_nr?'<div style="font-size:10px;color:#999;margin-top:1px">Gutschrift-Nr.: '+esc(ab.beleg_nr)+'</div>':'')
-        +'</div>'
-        +'<div style="text-align:right">'
-        +(brutto?'<div style="font-size:14px;font-weight:900;color:var(--ai)">'+fmtEur(brutto)+'</div>':'')
-        +'<div style="font-size:11px;font-weight:700;color:'+dringlichkeit+'">'+(_erw.mahnbar ? tageSeit+' Tage überfällig' : 'erwartet seit '+tageSeit+' Tag'+(tageSeit===1?'':'en'))+'</div>'
-        +'</div>'
-        +'</div>'
-        +'<div style="font-size:10px;color:#888;margin-bottom:8px">'
-        +'Abrechnung: '+fd(fd0)+' · '+(_erw.mahnbar ? 'Fällig seit: ' : 'Erwartet bis: ')+fd(faelligAm.toISOString().split('T')[0])
-        +'</div>'
-        +(_erw.mahnbar ? '' : '<div style="font-size:11px;color:var(--ink2);margin-bottom:8px">'
-            +(_erw.art==='sh' ? 'Restzahlung laut Abrechnung („Differenz für Folgemonate“). Kein Mahnfall, bei Studio Hamburg nachfragen.' : 'GVL-Ausschüttung. Kein Mahnfall, bei der GVL nachfragen.')+'</div>')
-        +(_mlogLabel?'<div style="font-size:10px;color:var(--accent);font-weight:700;margin-bottom:8px">'+_mlogLabel+'</div>':'')
-        +'<div style="display:flex;gap:8px">'
-        +(!_erw.mahnbar ? '' : '<button type="button" onclick="mahnEmail(\''+ab.id+'\')" style="flex:1;background:var(--orange);color:#fff;border:none;border-radius:8px;padding:9px;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation"><svg width="15" height="15" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:5px"><defs><filter id="kb2" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.14 0.42" numOctaves="3" seed="5" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.4"/></filter></defs><g style="stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round" filter="url(#kb2)"><path d="M6 6c4-1 8-1 12 0 .4 4 .4 8 0 12-4 1-8 1-12 0-.4-4-.4-8 0-12z"/><path d="M7 11c3.5.8 6.5.8 10 0"/><path d="M10.5 14.5l3 3M13.5 14.5l-3 3"/></g></svg>Zahlungserinnerung</button>'
-        +'<button type="button" ontouchstart="_mahnPressStart(\''+ab.id+'\')" ontouchmove="_mahnPressMove()" ontouchend="_mahnPressEnd(\''+ab.id+'\',event)" oncontextmenu="return false" style="background:'+(_gemahnt?'var(--green2)':'var(--cream2)')+';color:'+(_gemahnt?'var(--accent)':'var(--ink3)')+';border:none;border-radius:8px;padding:9px 13px;font-size:15px;font-weight:700;cursor:pointer;touch-action:manipulation;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none" title="'+(_gemahnt?'Gemahnt am '+fd(_mlog[_mlog.length-1])+' — lang drücken zum Zurücknehmen':'Tippen: als gemahnt markieren')+'">✉</button>')   // Build 1305: Mahn-Knoepfe nur bei mahnbaren
-        +(ersterTerminId?'<button type="button" onclick="openDetail(\''+ersterTerminId+'\');switchView(\'termine\')" style="background:var(--cream2);color:var(--ink);border:none;border-radius:8px;padding:9px;font-size:12px;font-weight:700;cursor:pointer;touch-action:manipulation">→ Termin</button>':'')
-        +'</div>'
-        +'</div>';
-    } catch(e){ html += '<div style="font-size:11px;color:#999;margin-bottom:8px">⚠ Fehler bei Beleg: '+esc(ab.beleg_nr||ab.id||'?')+'</div>'; }
+    var studio = _mahnBelegStudio(ab) || 'Unbekannt';
+    var key = String(studio).toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').split(/[^a-z0-9]+/)[0] || studio;
+    var erw = _zahlErwartung1305(ab) || {faellig:_mahnFaelligDatum(ab), betrag:parseFloat(ab.brutto)||0, mahnbar:true, art:'studio'};
+    var tage = Math.floor((heuteMs - new Date(erw.faellig).getTime())/86400000);
+    var links = (dbv2.abrechnung_termin_links||[]).filter(function(l){ return l.abrechnung_id===ab.id; });
+    var titel = [], tid = null, datum = null;
+    links.forEach(function(l){
+      var t=(db.termine||[]).find(function(x){ return x.id===l.termin_id; });
+      if(!tid) tid = l.termin_id;
+      if(t){ if(t.titel && titel.indexOf(t.titel)<0) titel.push(t.titel); if(t.datum && (!datum || t.datum<datum)) datum=t.datum; }
+    });
+    if(!gruppen[key]){ gruppen[key] = {key:key, name:studio, belege:[], summe:0, maxTage:-9999, mahnbar:false}; reihenfolge.push(key); }
+    var g = gruppen[key];
+    if(String(studio).length < String(g.name).length) g.name = studio;
+    g.belege.push({ab:ab, erw:erw, tage:tage, titel:titel, tid:tid, datum:datum||ab.leistungs_datum_von||ab.ausstellungs_datum});
+    g.summe += erw.betrag||0; summe += erw.betrag||0;
+    if(tage > g.maxTage) g.maxTage = tage;
+    if(erw.mahnbar) g.mahnbar = true;
   });
+  var G = reihenfolge.map(function(k){ return gruppen[k]; }).sort(function(a,b){ return b.maxTage - a.maxTage; });
+  window._mahnGruppen1337 = gruppen;
+  window._mahnAuf1337 = window._mahnAuf1337 || {};
 
+  // ── Zusammenfassung ──
+  var html = '<div style="font-size:13px;color:var(--ink3);margin:0 4px 4px">'
+    + (offen.length ? '<b style="color:var(--ink);font-weight:600">'+fmtEur(summe)+'</b> offen · '+offen.length+' Gutschrift'+(offen.length===1?'':'en') : 'Keine offenen Gutschriften')
+    + (faellig.length ? ' · <span style="color:'+C.rot+'">'+faellig.length+' Nachfrage'+(faellig.length===1?'':'n')+' fällig</span>' : '')
+    + '</div>';
+
+  // ── Zu tun: faellige Nachfragen ──
+  if(faellig.length){
+    html += label('Zu tun') + karteAuf;
+    faellig.forEach(function(t, i){
+      html += zeile("openDetail('"+t.id+"');switchView('termine')", C.rot, esc(t.titel||'Termin'),
+        esc(t.studio||'')+(t.datum?' · '+kurz(t.datum):'')+' · nachgefragt '+kurz(String(t.nachgefragt_am).slice(0,10)),
+        '<span style="font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:10px;background:#F3E1DE;color:'+C.rot+'">fällig</span>', '', i===0);
+    });
+    html += '</div>';
+  }
+
+  // ── Nachgefragt · wartet (gleiche Produktion beim selben Studio = eine Zeile) ──
+  if(warten.length){
+    var W = {}, wr = [];
+    warten.forEach(function(t){
+      var k = String(t.titel||'').toLowerCase()+'|'+String(t.studio||'').toLowerCase();
+      if(!W[k]){ W[k] = {titel:t.titel, studio:t.studio, termine:[], takes:0, eur:0, ab:null}; wr.push(k); }
+      var w = W[k]; w.termine.push(t);
+      try{
+        var vg = _takesAbrVergleich1333(t.takes, t.takes_abgerechnet, t);
+        if(vg && vg.df>0){ w.takes += vg.df; if(vg.eur) w.eur += vg.eur; }
+      }catch(e){}
+      var f = _nachfrageFaellig1312(t); if(!w.ab || f < w.ab) w.ab = f;
+    });
+    html += label('Nachgefragt · wartet') + karteAuf;
+    wr.forEach(function(k, i){
+      var w = W[k], n = w.termine.length;
+      var klick = n===1 ? "openDetail('"+w.termine[0].id+"');switchView('termine')" : "_mahnWartenAuf1337('"+esc(k).replace(/'/g,'')+"')";
+      html += zeile(klick, C.warm, esc(w.titel||'Termin'),
+        esc(w.studio||'')+' · '+(n===1 ? kurz(w.termine[0].datum) : n+' Tage')+(w.takes ? ' · +'+w.takes+' Takes' : ''),
+        w.eur ? betragHtml(w.eur) : '', 'ab '+kurz(w.ab), i===0);
+      if(n>1 && window._mahnAuf1337['w:'+k.replace(/'/g,'')]){
+        w.termine.slice().sort(function(a,b){ return a.datum<b.datum?-1:1; }).forEach(function(t){
+          html += '<div onclick="openDetail(\''+t.id+'\');switchView(\'termine\')" style="display:flex;justify-content:space-between;padding:7px 14px 7px 34px;font-size:12px;color:var(--ink2);background:var(--paper);cursor:pointer">'
+            +'<span>'+fd(t.datum)+'</span><span>'+esc(String(t.takes||''))+' Takes, abgerechnet '+esc(String(t.takes_abgerechnet||''))+'</span></div>';
+        });
+      }
+    });
+    html += '</div>';
+  }
+
+  // ── Unbezahlt nach Studio ──
+  if(G.length){
+    html += label('Unbezahlt · nach Studio') + karteAuf;
+    G.forEach(function(g, i){
+      var n = g.belege.length;
+      var titel = []; g.belege.forEach(function(b){ b.titel.forEach(function(x){ x=String(x).split('(')[0].replace(/\s+-\d+-?\s*$/,'').trim(); if(titel.indexOf(x)<0) titel.push(x); }); });
+      var farbe = !g.mahnbar ? C.grau : g.maxTage>60 ? C.rot : g.maxTage>30 ? C.warm : C.grau;
+      var tageTxt = g.mahnbar ? g.maxTage+' Tage' : 'erwartet';
+      html += zeile("_mahnGruppeAuf1337('"+g.key+"')", farbe, esc(g.name),
+        n+' Gutschrift'+(n===1?'':'en')+(titel.length?' · '+esc(titel.join(', ')):''),
+        betragHtml(g.summe), tageTxt, i===0);
+      if(window._mahnAuf1337[g.key]){
+        g.belege.slice().sort(function(a,b){ return String(a.datum)<String(b.datum)?-1:1; }).forEach(function(b){
+          var log = _mahnLogGet(b.ab);
+          html += '<div onclick="'+(b.tid?"openDetail('"+b.tid+"');switchView('termine')":'')+'" style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px 7px 34px;font-size:12px;color:var(--ink2);background:var(--paper);cursor:pointer">'
+            +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(b.datum?kurz(b.datum)+' · ':'')+esc((b.titel[0]||('Beleg '+(b.ab.beleg_nr||''))).split('(')[0])
+            +(log.length?' <span style="color:var(--accent)">· gemahnt '+kurz(log[log.length-1])+'</span>':'')+'</span>'
+            +'<span style="flex:none">'+fmtEur(b.erw.betrag)+'</span></div>';
+        });
+        if(g.mahnbar){
+          var gemahnt = g.belege.filter(function(b){ return _mahnLogGet(b.ab).length; }).length;
+          html += '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
+            +'<div onclick="mahnEmailStudio1337(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:'+C.braun+';background:#fff;cursor:pointer">✉ '
+            +(n===1?'Zahlungserinnerung':'Eine Erinnerung für alle '+n)+'</div>'
+            +(gemahnt?'<div onclick="mahnGruppeUndo1337(\''+g.key+'\')" style="font-size:11px;color:var(--ink3);text-decoration:underline;cursor:pointer">zurücknehmen</div>':'')
+            +'</div>';
+        } else {
+          var b0 = g.belege[0];
+          html += '<div style="padding:4px 14px 12px 34px;font-size:11px;color:var(--ink3);background:var(--paper)">'
+            +(b0.erw.art==='sh' ? 'Restzahlung laut Abrechnung. Kein Mahnfall, bei Studio Hamburg nachfragen.' : 'GVL-Ausschüttung. Kein Mahnfall, bei der GVL nachfragen.')+'</div>';
+        }
+      }
+    });
+    html += '</div>';
+  }
+
+  html += '<div style="font-size:10.5px;color:var(--ink4);padding:14px 6px 24px;line-height:1.45">'
+    +'<span style="color:'+C.rot+'">●</span> über 60 Tage, <span style="color:'+C.warm+'">●</span> über 30 Tage. '
+    +'Studios müssen binnen 30 Tagen zahlen (§ 271a BGB). Antippen zeigt die einzelnen Gutschriften.</div>';
   el.innerHTML = html;
+}
+function _mahnGruppeAuf1337(key){ window._mahnAuf1337 = window._mahnAuf1337||{}; window._mahnAuf1337[key] = !window._mahnAuf1337[key]; rMahnwesen(); }
+function _mahnWartenAuf1337(key){ window._mahnAuf1337 = window._mahnAuf1337||{}; window._mahnAuf1337['w:'+key] = !window._mahnAuf1337['w:'+key]; rMahnwesen(); }
+function mahnEmailStudio1337(key){
+  // Eine Mail fuer alle offenen, mahnbaren Gutschriften eines Studios; markiert sie als gemahnt.
+  var g = (window._mahnGruppen1337||{})[key]; if(!g) return;
+  var B = g.belege.filter(function(b){ return b.erw.mahnbar; });
+  if(!B.length) return;
+  if(B.length===1){ mahnEmail(B[0].ab.id); _mahnMarkiere1337(B); return; }
+  var profil = db.profil||{};
+  var summe = B.reduce(function(s,b){ return s+(b.erw.betrag||0); }, 0);
+  var zeilen = B.map(function(b){
+    var ab=b.ab;
+    return '  '+(b.titel.join(', ')||'-')+(b.datum?', Aufnahme '+fd(b.datum):'')
+      +(ab.beleg_nr?', Gutschrift '+ab.beleg_nr:'')+(ab.ausstellungs_datum?' vom '+fd(ab.ausstellungs_datum):'')+', '+fmtEur(b.erw.betrag);
+  }).join('\n');
+  var subject = 'Zahlungseingang Gagenabrechnungen ('+B.length+' Gutschriften)';
+  var body = 'Sehr geehrte Damen und Herren,\n\n'
+    +'bei der Durchsicht meiner Abrechnungen ist mir aufgefallen, dass ich zu folgenden Gutschriften leider keinen Zahlungseingang feststellen kann:\n\n'
+    +zeilen+'\n\n  Zusammen: '+fmtEur(summe)+'\n\n'
+    +'Könnten Sie bitte kurz prüfen, ob bzw. wann die Beträge angewiesen wurden?\n\n'
+    +'Vielen Dank und viele Grüße\n'+(profil.name||'');
+  var mail = _findStudioEmail(g.name||'');
+  window.location.href = (mail?'mailto:'+mail:'mailto:')+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
+  _mahnMarkiere1337(B);
+}
+function _mahnMarkiere1337(B){
+  if(!db.mahnLog) db.mahnLog={};
+  B.forEach(function(b){ var k=_mahnLogKey(b.ab); if(!k) return; (db.mahnLog[k]=db.mahnLog[k]||[]).push(today()); });
+  save(db);
+  showToast('✉ Mail-Entwurf geöffnet · '+B.length+' als gemahnt markiert');
+  rMahnwesen();
+}
+function mahnGruppeUndo1337(key){
+  var g = (window._mahnGruppen1337||{})[key]; if(!g || !db.mahnLog) return;
+  var n=0;
+  g.belege.forEach(function(b){ var k=_mahnLogKey(b.ab); if(k && db.mahnLog[k] && db.mahnLog[k].length){ db.mahnLog[k].pop(); if(!db.mahnLog[k].length) delete db.mahnLog[k]; n++; } });
+  save(db); showToast('↩ '+n+' Mahn-Markierung'+(n===1?'':'en')+' zurückgenommen'); rMahnwesen();
 }
 
 function _updateMahnBadge(count){
@@ -28027,7 +28137,8 @@ function runIntegrityCheckAndShow(){
 
 function updateMahnBadgeOnLoad(){
   // Build 863: identische dbv2-Quelle wie die Mahnliste — Badge & Liste immer konsistent.
-  _updateMahnBadge(_mahnOffeneBelege().length);
+  var _nf=0; try{ _nf=_nachfrageErinnerungen1312().length; }catch(e){}   // Build 1336: faellige Nachfragen wie in rMahnwesen mitzaehlen
+  _updateMahnBadge(_mahnOffeneBelege().length + _nf);
 }
 
 function abMahnEmail(tid){
