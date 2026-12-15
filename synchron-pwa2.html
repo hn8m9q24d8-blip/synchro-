@@ -5655,7 +5655,10 @@ window._BETA_TESTER = (function(){
   //     zeigt faellige Nachfragen als gruenen Hinweis (Kreis bleibt unberuehrt).
   // Build 1337: "Offene Honorare" schlank: Zusammenfassung, drei Bereiche, eine Zeile je Eintrag,
   //     Unbezahlt nach Studio gruppiert mit einer Erinnerung je Studio; Heute-Hinweis kurz.
-  if(elH) elH.textContent = '1337';
+  // Build 1338: Recherche-Knopf mit Websuche (_gageRechercheAnfrage1338).
+  // Build 1339: Selbst-Pruefung, '…und N weitere' klappt auf.
+  // Build 1340: Selbst-Pruefung ohne Fehlalarme bei Storno/Neufassung und Paket inkl. 10 Takes.
+  if(elH) elH.textContent = '1340';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -9653,15 +9656,20 @@ function _selbstBewertung1319(d){
     var istGvl = /\bgvl\b/i.test(String(d.studio||'')) || /^gvl\b/i.test(String(d.titel||''));
     var istSH = !!(d.verbindlichkeit_monat || /studio\s*hamburg/i.test(String(d.studio||'')));
     var istAusl = _istAuslagen1328(d);   // Build 1328
+    // Build 1340: von _korrekturZuordnen1334 erkanntes Storno oder seine Neufassung. Dass der Drehtag schon
+    // abgerechnet ist, ist hier der Zweck des Belegs, kein Fehler. Storno: Rechenprobe mit Vorzeichen, kein
+    // Dispo-Vergleich (es hebt die alte Buchung auf). Gebucht wird so ein Beleg nie selbst, nur von Hand.
+    var korr = d._korrektur1334 || null;
 
     // 1. Format: Offline-Leser, keine Lese-Hinweise
     if(!d._offlineGelesen) nein('nicht offline gelesen (KI oder Foto)'); else ok.push('Format');
     // wie die Anzeige seit 1263: "Ausstellungsdatum nicht im Beleg" ist kein Pruefhinweis
-    var lh = (d._leseHinweise||[]).filter(function(h){ return String(h).indexOf('Ausstellungsdatum nicht im Beleg')<0; });
+    var lh = (d._leseHinweise||[]).filter(function(h){ return String(h).indexOf('Ausstellungsdatum nicht im Beleg')<0
+      && !(korr && /^(Storno: hebt|Neufassung zu Storno)/.test(String(h))); });
     if(lh.length) nein('Lese-Hinweis: '+String(lh[0]).slice(0,90));
 
     // 2. Betrag und Storno
-    if(!(brutto > 0)) nein(brutto < 0 ? 'Storno' : 'kein Brutto');
+    if(!(brutto > 0) && !(korr && korr.art==='storno' && brutto < 0)) nein(brutto < 0 ? 'Storno' : 'kein Brutto');
 
     // 3. Doppelt? Nummer schon gebucht, Neufassung, Monats- neben Einzelgutschrift
     var nr = String(d.gutschrift_nr||'').trim();
@@ -9707,14 +9715,17 @@ function _selbstBewertung1319(d){
         var alt = v2.abrechnung_termin_links.filter(function(l){ return l.termin_id===t.id; })
           .map(function(l){ return v2.abrechnungen.find(function(a){ return a.id===l.abrechnung_id; }); })
           .filter(function(a){ return a && !a._ueberholt_durch && a.pdf_datei_id!==d.id; });
-        if(alt.length) nein(lbl+': Drehtag schon über '+(alt[0].beleg_nr||'anderen Beleg')+' abgerechnet');
+        if(alt.length && !(korr && korr.termin===t.id)) nein(lbl+': Drehtag schon über '+(alt[0].beleg_nr||'anderen Beleg')+' abgerechnet');
+        if(korr && korr.termin===t.id && !alt.length) nein(lbl+': Korrektur, aber keine gebuchte Abrechnung am Termin');
         // Rechenprobe des Drehtags
         var gg = parseFloat(p.grundgage)||0, n = parseInt(p.takes)||0, rt = parseFloat(p.take_gage)||0, so = parseFloat(p.sonstige)||0, b = parseFloat(p.brutto)||0;
+        if(b < 0 && gg < 0 && rt > 0) rt = -rt;   // Build 1340: Storno, der Leser liefert die Takegage ohne Minus
         if(gg || n || rt){
           var r1 = Math.abs(gg + n*rt + so - b) < 0.02, r2 = Math.abs(gg + so - b) < 0.02;
           var r3 = n <= 10 && Math.abs(gg + 10*rt + so - b) < 0.02;   // Paket 1-10 als Grundgage + 10 x Rate gedruckt
           if(!r1 && !r2 && !r3) nein(lbl+': Rechenprobe '+fmtEur(gg)+' + '+n+' × '+fmtEur(rt)+(so?' + '+fmtEur(so):'')+' ≠ '+fmtEur(b));
         }
+        if(korr && korr.art==='storno') return;     // Build 1340: Storno nur Rechenprobe, Rest gilt der alten Buchung
         // Dispo
         var v = _selbstDispoVergleich1319(p, t);
         // Build 1324: Vermerk "+ n takes" auf dem Beleg erklaert die Differenz, wenn Dispo + n = abgerechnet genau aufgeht
@@ -9725,8 +9736,15 @@ function _selbstBewertung1319(d){
         // Nur fuer den Tarif mit Paket (TV 80/4,00 = 120, Streaming 85/4,20 = 127). Individuelle Saetze wie
         // Interopa 200/10 rechnen ohne Mindestmenge (Daredevil 26.02.: 200 + 6 x 10 = 260, so bezahlt).
         var _tarifPaket = (Math.abs(_dK-80)<0.01 && Math.abs(_dR-4)<0.01) || (Math.abs(_dK-85)<0.01 && Math.abs(_dR-4.2)<0.01);
+        // Build 1340: Paket inkl. 10 Takes als eine Grundgage gedruckt (Cinephon 28.10.2026 Hamish: "Grundgage TV
+        // (incl. 10 Takes) 120,00"). Dann ist die Grundgage kein Vergleich zur Dispo-Komm.-Gage, und 120 bei
+        // Streaming-Termin heisst: TV-Tarif statt Streaming.
+        var _paketGG1340 = !n && !rt && gg > 0 && _dT <= 10 && (Math.abs(gg-120)<0.01 || Math.abs(gg-127)<0.01);
+        if(_paketGG1340) v.komm = 0;
         if(!istSH && _tarifPaket && _dT > 0 && _dT < 10 && b > 0 && b < Math.round((_dK + 10*_dR)*100)/100 - 0.5)
-          nein(lbl+': unter der Mindestabrechnung ('+fmtEur(b)+' statt '+fmtEur(_dK + 10*_dR)+' für 1-10 Takes)');
+          nein(lbl+': '+(_paketGG1340 && Math.abs(b-120)<0.01 && Math.abs(_dK-85)<0.01
+            ? 'als TV abgerechnet ('+fmtEur(b)+'), Termin ist Streaming ('+fmtEur(_dK + 10*_dR)+' für 1-10 Takes)'
+            : 'unter der Mindestabrechnung ('+fmtEur(b)+' statt '+fmtEur(_dK + 10*_dR)+' für 1-10 Takes)'));
         if(!istSH && (parseFloat(t.kommgage)||0) > 0 && !gg && (n || rt))
           nein(lbl+': keine Grundgage auf dem Beleg (Dispo '+fmtEur(parseFloat(t.kommgage))+')');
         if(v.dispoLeer && (gg || n)) nein(lbl+': keine Dispo-Werte am Termin');
@@ -9736,6 +9754,7 @@ function _selbstBewertung1319(d){
       if(!g.length) ok.push('Termine', 'Dispo');
     }
   }catch(e){ g.push('Prüfung fehlgeschlagen: '+e.message); }
+  if(typeof korr!=='undefined' && korr) return {auto:false, korrektur:(g.length===0?korr.art:null), gruende:g, bestanden:ok};
   return {auto: g.length===0, gruende:g, bestanden:ok};
 }
 
@@ -9899,6 +9918,7 @@ function _selbstListenZeile1321(d){
     if(d.brutto==null || d.brutto==='') return '';
     var b = _selbstBewertung1319(d);
     if(b.auto) return '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">eindeutig</div>';
+    if(b.korrektur) return '<div style="font-size:10.5px;color:var(--accent);margin-top:2px">'+(b.korrektur==='storno'?'Storno passt':'Neufassung passt')+', bitte bestätigen</div>';
     return '<div style="font-size:10.5px;color:#8a6a3f;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Zu prüfen: '+esc(String(b.gruende[0]||'').replace(/^[0-9.?]+ [^:]*: /,''))+(b.gruende.length>1?' (+'+(b.gruende.length-1)+')':'')+'</div>';
   }catch(e){ return ''; }
 }
@@ -20565,6 +20585,42 @@ function _askPdfPassword(d, key, cb){
   setTimeout(function(){ var i=document.getElementById('pdf-pw-ask-input'); if(i) i.focus(); }, 200);
 }
 
+// ── Build 1338: Recherche-Knopf mit echter Websuche ─────────────────────
+// Bisher fragte der Knopf nur das Wissen des Modells ab. Neue Produktionen
+// (Beispiel: Who the Hell Is Hamish, Paramount+ ab 10.12.2026) kannte es
+// nicht und lieferte "Unbekannt 15 %". Jetzt bekommt die Anfrage das
+// Websuche-Werkzeug der Anthropic-Schnittstelle (hoechstens 3 Suchen,
+// ca. 1 Cent pro Klick). Gesendet werden weiter nur Titel und Studio.
+// Ist die Websuche im Konto abgeschaltet, kommt ein Fehler zurueck; dann
+// wird einmal ohne Suche gefragt, wie vor 1338, und das Ergebnis markiert.
+function _gageRechercheAnfrage1338(key, prompt){
+  var hdr={'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'};
+  function senden(mitSuche){
+    var body={model:'claude-haiku-4-5-20251001',max_tokens:mitSuche?1200:200,
+      messages:[{role:'user',content:prompt}]};
+    if(mitSuche) body.tools=[{type:'web_search_20250305',name:'web_search',max_uses:3}];
+    return fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:hdr,body:JSON.stringify(body)})
+      .then(function(r){return r.json();});
+  }
+  return senden(true).then(function(data){
+    var e=data&&data.error;
+    var suchFehler = e && e.type==='invalid_request_error' && /web[ _-]?search|tool/i.test(e.message||'');
+    if(!suchFehler) return data;
+    return senden(false).then(function(d2){ if(d2&&!d2.error) d2._ohneSuche1338=true; return d2; });
+  });
+}
+// Mit Websuche kommen mehrere Bloecke zurueck (Suchaufrufe, Ergebnisse,
+// Text mit Quellenangaben, der dabei in Stuecke geteilt sein kann).
+// Alle Textbloecke werden zusammengesetzt, genommen wird das letzte JSON
+// mit "typ".
+function _kiJsonAusAntwort1338(data){
+  var txt=(data&&data.content||[]).filter(function(b){return b&&b.type==='text';})
+    .map(function(b){return b.text||'';}).join('').replace(/```json|```/g,'');
+  var treffer=txt.match(/\{[^{}]*"typ"[^{}]*\}/g);
+  if(!treffer) throw new Error('kein JSON');
+  return JSON.parse(treffer[treffer.length-1]);
+}
+
 function terminGageRecherche(terminId){
   var t=(db.termine||[]).find(function(x){return x.id===terminId;});
   if(!t){ showToast('Termin nicht gefunden'); return; }
@@ -20586,15 +20642,12 @@ function terminGageRecherche(terminId){
 
   var prompt='Produktionstitel: "'+titel+'"\nSynchronstudio: "'+(t.studio||'unbekannt')+'"\n\n'
     +'Achtung: Das Synchronstudio (z.B. Arena, VSI, RC Production, Interopa) ist NICHT der Sender oder Streamingdienst!\n'
-    +'Frage: Ist dieser Produktionstitel eine Free-TV, Streaming oder Kino-Produktion? Antworte NUR mit JSON:\n'
+    +'Der Titel kann Tippfehler enthalten oder ein deutscher Arbeitstitel sein. Suche im Web nach der Produktion, '
+    +'auch nach sehr neuen Serien und Filmen, und finde heraus, wo sie erstveroeffentlicht wurde oder wird.\n'
+    +'Frage: Ist dieser Produktionstitel eine Free-TV, Streaming oder Kino-Produktion? Antworte am Ende NUR mit JSON:\n'
     +'{"typ":"freetv"|"streaming"|"kino"|"unbekannt","plattform":"z.B. Netflix, ARD, ZDF, Amazon, Disney+ etc.","wahrsch":80,"notiz":"kurze Begründung"}';
 
-  fetch('https://api.anthropic.com/v1/messages',{
-    method:'POST',
-    headers:{'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
-    body:JSON.stringify({model:'claude-haiku-4-5-20251001',max_tokens:200,
-      messages:[{role:'user',content:prompt}]})
-  }).then(function(r){return r.json();}).then(function(data){
+  _gageRechercheAnfrage1338(key, prompt).then(function(data){
     if(btn){ btn.textContent='TV / Streaming recherchieren'; btn.style.opacity='1'; btn.disabled=false; }
     if(data.error){
       var errType=data.error.type||'';
@@ -20606,12 +20659,12 @@ function terminGageRecherche(terminId){
       return;
     }
     try{
-      var txt=(data.content&&data.content[0]&&data.content[0].text||'').replace(/```json|```/g,'').trim();
-      var j=JSON.parse(txt);
+      var j=_kiJsonAusAntwort1338(data);
       var typ=j.typ||'unbekannt';
       var platt=j.plattform||'';
       var wahrsch=j.wahrsch||0;
-      var notiz=j.notiz||'';
+      var notiz=String(j.notiz||'').replace(/[<>&]/g,function(c){return c==='<'?'&lt;':c==='>'?'&gt;':'&amp;';});
+      if(data._ohneSuche1338) notiz=(notiz?notiz+' ':'')+'(ohne Websuche, nur KI-Wissen)';
       // ── Build 1174: Sender bei hoher Sicherheit direkt eintragen ────────
       // Der Knopf zeigte das Ergebnis bisher nur an. Die Hintergrund-Recherche
       // (_terminSenderRecherche, Z. ~7149) schreibt den Sender dagegen seit
@@ -22506,11 +22559,19 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
   try{
     if(d && !d.bestaetigt && (d.typ==='abrechn'||d.typ==='monats_abrechn') && (d.brutto!=null && d.brutto!=='')){
       var _sb1319 = _selbstBewertung1319(d);
-      body = '<div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:'+(_sb1319.auto?'#e8efe6':'#f6ead9')+';font-size:12.5px;line-height:1.45;color:#201E1A">'
-        + (_sb1319.auto
+      body = '<div style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:'+((_sb1319.auto||_sb1319.korrektur)?'#e8efe6':'#f6ead9')+';font-size:12.5px;line-height:1.45;color:#201E1A">'
+        + (_sb1319.korrektur
+            ? (_sb1319.korrektur==='storno'
+                ? '<b>Storno passt.</b> Hebt genau den gebuchten Betrag am Termin auf, Rechenprobe stimmt. Bitte bestätigen.'
+                : '<b>Neufassung passt.</b> Gehört zum Storno, Termin und Rechenprobe stimmen. Bitte bestätigen.')
+            : _sb1319.auto
             ? '<b>Würde ich selbst buchen.</b> Format, Termin, Rechenprobe und Dispo passen.'
             : '<b>Zu prüfen:</b><br>' + _sb1319.gruende.slice(0,4).map(function(x){ return esc(x); }).join('<br>')
-              + (_sb1319.gruende.length > 4 ? '<br><span style="opacity:.75">…und '+(_sb1319.gruende.length-4)+' weitere</span>' : ''))
+              // Build 1339: "…und N weitere" aufklappbar statt toter Text
+              + (_sb1319.gruende.length > 4
+                  ? '<span style="display:none">' + _sb1319.gruende.slice(4).map(function(x){ return '<br>'+esc(x); }).join('') + '</span>'
+                    + '<span role="button" onclick="this.previousElementSibling.style.display=\'inline\';this.style.display=\'none\'" style="color:var(--accent);font-weight:700;cursor:pointer;touch-action:manipulation;padding:4px 0;display:block">…und '+(_sb1319.gruende.length-4)+' weitere anzeigen</span>'
+                  : ''))
         + '<div style="font-size:10.5px;opacity:.6;margin-top:3px">Selbst-Prüfung, noch ohne automatische Buchung</div>'
         + '</div>' + body;
     }
