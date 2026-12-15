@@ -5663,7 +5663,11 @@ window._BETA_TESTER = (function(){
   // Build 1343: Neu auslesen als Kreis in der PDF-Blase.
   // Build 1344: Kreis in der PDF-Blase kleiner und dezenter.
   // Build 1345: Monatliche Senderrecherche mit Websuche, Zweitverwertung, Jahreslauf zur GVL-Frist.
-  if(elH) elH.textContent = '1345';
+  // Build 1346: GVL-Kreis (Sendung, Streaming, Kino) und Ueberschrift "Fuer wen" in Mein Jahr.
+  // Build 1347: Im GVL-Kreis heisst "Sendung" jetzt "Free TV" (Pay-TV bleibt mitgezaehlt).
+  // Build 1348: Zusaetze hinter den Kategorien im GVL-Kreis entfernt.
+  // Build 1349: "Free TV" heisst "TV" (Free und Pay-TV, beides zaehlt fuer die GVL).
+  if(elH) elH.textContent = '1349';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -8074,7 +8078,7 @@ var _SENDER_ART1345 = {
   'MagentaTV':'stream','RTL+':'stream','Joyn':'stream','Crunchyroll':'stream','WOW':'stream','ARD Mediathek':'stream','ZDFmediathek':'stream',
   'Sky':'pay','13th Street':'pay','Universal TV':'pay','AXN Black':'pay','AXN White':'pay','Warner TV Comedy':'pay','Warner TV Serie':'pay','Warner TV Film':'pay','Syfy':'pay','Sky One':'pay','Sky Atlantic':'pay',
   'ARD':'free','Das Erste':'free','ZDF':'free','ZDFneo':'free','ARTE':'free','3sat':'free','Sat.1':'free','Pro7':'free','RTL':'free','VOX':'free',
-  'Kabel Eins':'free','RTLZWEI':'free','Super RTL':'free','Tele 5':'free','sixx':'free','ProSieben Maxx':'free','Nitro':'free','KiKA':'free','ONE':'free','Comedy Central':'free','Nickelodeon':'free','DMAX':'free'
+  'TV':'free','ADN':'stream','Kabel Eins':'free','RTLZWEI':'free','Super RTL':'free','Tele 5':'free','sixx':'free','ProSieben Maxx':'free','Nitro':'free','KiKA':'free','ONE':'free','Comedy Central':'free','Nickelodeon':'free','DMAX':'free'
 };
 function _senderName1345(n){
   n=String(n||'').trim(); if(!n) return '';
@@ -8082,7 +8086,7 @@ function _senderName1345(n){
   var M={'kino':'KINO','cinema':'KINO','prime video':'Amazon','amazon prime':'Amazon','amazon prime video':'Amazon','amazon':'Amazon','apple tv+':'Apple TV','apple tv':'Apple TV','apple':'Apple TV',
     'max':'HBO Max','hbo':'HBO Max','hbo/max':'HBO Max','hbo max':'HBO Max','disney':'Disney+','disney+':'Disney+','disney plus':'Disney+','paramount':'Paramount+','paramount+':'Paramount+','paramount plus':'Paramount+',
     'arte':'ARTE','prosieben':'Pro7','pro sieben':'Pro7','pro7':'Pro7','sat1':'Sat.1','sat.1':'Sat.1','kabel 1':'Kabel Eins','kabel eins':'Kabel Eins','rtl2':'RTLZWEI','rtl zwei':'RTLZWEI','rtl+':'RTL+','rtl plus':'RTL+',
-    'magenta tv':'MagentaTV','magentatv':'MagentaTV','wow':'WOW','sky deutschland':'Sky','sky germany':'Sky','das erste':'Das Erste','zdf neo':'ZDFneo','zdfneo':'ZDFneo','netflix':'Netflix','crunchyroll':'Crunchyroll','joyn':'Joyn'};
+    'magenta tv':'MagentaTV','magentatv':'MagentaTV','wow':'WOW','sky deutschland':'Sky','sky germany':'Sky','das erste':'Das Erste','zdf neo':'ZDFneo','zdfneo':'ZDFneo','netflix':'Netflix','crunchyroll':'Crunchyroll','joyn':'Joyn','fx/disney+':'Disney+','tv':'TV','adn':'ADN'};
   if(M[k]) return M[k];
   for(var x in _SENDER_ART1345){ if(x.toLowerCase()===k) return x; }
   return n;
@@ -30135,12 +30139,15 @@ function rZahlungen(){
       +'</div></div></div>';
 
     // ── SENDER-STATISTIK ──────────────────────────────────
+    // Build 1346: Namen vereinheitlichen (Disney/Disney+, Apple/Apple TV ...).
+    var _sn1346=function(x){ try{ return _senderName1345(x); }catch(e){ return x; } };
     var senderMap={};
     all.forEach(function(t){
       if(!t.sender) return;
-      if(!senderMap[t.sender]) senderMap[t.sender]={net:0,count:0};
-      senderMap[t.sender].net+=calcNet(t);
-      senderMap[t.sender].count++;
+      var _k=_sn1346(t.sender);
+      if(!senderMap[_k]) senderMap[_k]={net:0,count:0};
+      senderMap[_k].net+=calcNet(t);
+      senderMap[_k].count++;
     });
     var senderKeys=Object.keys(senderMap);
     if(senderKeys.length){
@@ -30148,9 +30155,10 @@ function rZahlungen(){
       var senderMax=senderMap[senderKeys[0]].net||1;
       var senderTermine=0; all.forEach(function(t){ if(t.sender) senderTermine++; });
       html+='<div style="padding:12px 16px;border-top:1px solid var(--cream2)">'
-        +'<div style="font-size:12px;font-weight:800;color:var(--ink);margin-bottom:2px">NACH SENDER</div>'
+        +'<div style="font-size:12px;font-weight:800;color:var(--ink);margin-bottom:2px">FÜR WEN</div>'
         /* Build 1120: Ohne diese Zeile liest man die Balken als Gesamtbild. */
-        +'<div style="font-size:10.5px;color:var(--ink3);margin-bottom:12px">'+senderTermine+' von '+all.length+' Terminen mit Sender</div>';
+        +'<div style="font-size:10.5px;color:var(--ink3);margin-bottom:12px">Plattform oder Sender der deutschen Fassung · '+senderTermine+' von '+all.length+' Terminen</div>'
+        +_gvlKreis1346(all, calcNet);
       senderKeys.forEach(function(k,i){
         var v=senderMap[k].net; var w=Math.round((v/senderMax)*100);
         html+='<div style="margin-bottom:10px">'
@@ -30168,6 +30176,62 @@ function rZahlungen(){
     html+=_regieStatHtml1246(_allZ, calcNet);   // Build 1255: nur Termine mit gueltiger Zeit   // Build 1246; 1248: calcNet ist lokal in rZahlungen, daher uebergeben
     el.innerHTML=html; return;
   }
+}
+
+// ── Build 1346: GVL-Kreis ────────────────────────────────────────────
+// Tim 15.12.2026: "Kreisdiagramm, wie viel GVL-relevant ist". Die GVL verteilt nach
+// Sendung (lineares Fernsehen, Free und Pay-TV). Streaming laeuft ueber die
+// Verguetungsregeln der Verbaende, Kino zaehlt erst mit einer spaeteren Ausstrahlung.
+// Darum drei Teile nach Umsatz, plus ein heller Rest fuer Termine ohne Zuordnung.
+// Hat ein Kino- oder Streamingtitel laut Build 1345 eine spaetere TV-Ausstrahlung
+// (Zweitverwertung free/pay), zaehlt er zur Sendung.
+function _gvlTeile1346(all, calcNet){
+  var T={sendung:0,stream:0,kino:0,offen:0,spaeter:0};
+  (all||[]).forEach(function(t){
+    var v=calcNet(t)||0; if(v<=0) return;
+    var art=t.sender?_senderArt1345(t.sender):'';
+    if(art==='kino'||art==='stream'){
+      var tv=_zweitVon1345(t).some(function(z){return z.art==='free'||z.art==='pay';});
+      if(tv){ T.sendung+=v; T.spaeter+=v; return; }
+    }
+    if(art==='free'||art==='pay') T.sendung+=v;
+    else if(art==='stream') T.stream+=v;
+    else if(art==='kino') T.kino+=v;
+    else T.offen+=v;
+  });
+  T.summe=T.sendung+T.stream+T.kino+T.offen;
+  return T;
+}
+function _gvlKreis1346(all, calcNet){
+  try{
+    var T=_gvlTeile1346(all, calcNet); if(!T.summe) return '';
+    var r=42, circ=2*Math.PI*r, off=0, segs='';
+    var TEILE=[['sendung','var(--accent)','TV',''],['stream','#B8956A','Streaming',''],['kino','#A86A62','Kino',''],['offen','var(--cream2)','Ohne Zuordnung','']];
+    TEILE.forEach(function(x){
+      var v=T[x[0]]; if(!v||x[0]==='offen') return;
+      var d=circ*(v/T.summe);
+      segs+='<circle cx="60" cy="60" r="42" fill="none" stroke="'+x[1]+'" stroke-width="14" stroke-dasharray="'+d+' '+circ+'" stroke-dashoffset="'+(-off)+'"/>';
+      off+=d;
+    });
+    var pct=Math.round(T.sendung/T.summe*100);
+    var leg='';
+    TEILE.forEach(function(x){
+      var v=T[x[0]]; if(!v) return;
+      var p=Math.round(v/T.summe*100);
+      leg+='<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px">'
+        +'<div style="display:flex;align-items:center;gap:6px;font-size:12px"><div style="width:10px;height:10px;border-radius:50%;background:'+x[1]+(x[0]==='offen'?';border:1px solid var(--ink3)':'')+'"></div>'
+        +x[2]+(x[3]?'<span style="font-size:10px;color:var(--ink3)">'+x[3]+'</span>':'')+'</div>'
+        +'<div style="font-size:12px;font-weight:700;color:var(--ink2)">'+p+' %</div></div>';
+    });
+    if(T.spaeter) leg+='<div style="font-size:10px;color:var(--ink3);margin-top:-2px">davon '+fmtEur(T.spaeter)+' über spätere TV-Ausstrahlung</div>';
+    return '<div style="display:flex;align-items:center;gap:20px;margin:2px 0 16px">'
+      +'<svg width="120" height="120" viewBox="0 0 120 120" style="flex-shrink:0">'
+      +'<circle cx="60" cy="60" r="42" fill="none" stroke="var(--cream2)" stroke-width="14"/>'
+      +'<g transform="rotate(-90 60 60)">'+segs+'</g>'
+      +'<text x="60" y="57" text-anchor="middle" font-size="15" font-weight="900" fill="var(--ink)">'+pct+'%</text>'
+      +'<text x="60" y="71" text-anchor="middle" font-size="9" fill="var(--ink3)">GVL</text>'
+      +'</svg><div style="flex:1;min-width:0">'+leg+'</div></div>';
+  }catch(e){ return ''; }
 }
 
 // ── Build 1246: NACH REGIE ────────────────────────────────────────────
