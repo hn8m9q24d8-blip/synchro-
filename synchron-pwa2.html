@@ -1150,7 +1150,7 @@ select.sheet-input{padding-right:28px}
     <div style="text-align:center;padding:10px 0 6px">
       <div style="font-family:var(--serif);font-size:38px;font-weight:500;color:var(--ink);letter-spacing:-1px" id="zahl-total">€ 0,00</div>
       <div id="zahl-weitere1352" style="display:none;font-size:11px;color:var(--ink3);margin-top:2px"></div>
-      <div id="zahl-total-label" style="font-size:10px;text-transform:uppercase;letter-spacing:2px;color:var(--ink2);margin-top:14px">Honorar</div>
+      <!-- Build 1355 (Tim 17.12.): Zeile "Kalkuliert · bezahlt" ausgeblendet --><div id="zahl-total-label" style="display:none;font-size:10px;text-transform:uppercase;letter-spacing:2px;color:var(--ink2);margin-top:14px">Honorar</div>
     </div>
     <!-- Segment-Switcher -->
     <div style="display:flex;border:1px solid var(--hair);border-radius:11px;overflow:hidden;margin:8px 0 12px">
@@ -5672,7 +5672,7 @@ window._BETA_TESTER = (function(){
   // Build 1350: Sendernamen mit Klammerzusatz vereinheitlicht, auch beim Recherche-Knopf.
   // Build 1351: Recherche-Knopf nimmt bekannte Produktionen ohne KI, sonst deutsche Fassung je Staffel; Navy CIS = NCIS.
   // Build 1352: GVL und weitere Einnahmen ohne Termin als eigene Zeile auf Startseite und in Mein Jahr.
-  if(elH) elH.textContent = '1354';
+  if(elH) elH.textContent = '1356';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -14013,7 +14013,12 @@ function rHeute(){
       zt.className='zt';
       zt.textContent='Fast alles erfasst.';
       var parts=[];
-      if(_fAufg) parts.push('<span class="tFrist">'+_fAufg+'</span>');
+      // Build 1356 (Tim 17.12.2026): die GVL-Frist hielt den Kreis bis 31.12. offen, ohne Moeglichkeit,
+      // sie abzuhaken. Antippen fragt nach und hakt das Meldejahr ab.
+      var _fa1356=window._fristAktuell1356;
+      if(_fAufg) parts.push(_fa1356&&_fa1356.typ==='gvl'
+        ? '<span class="tFrist" onclick="_gvlGemeldet1356()" style="cursor:pointer">'+_fAufg+'</span>'
+        : '<span class="tFrist">'+_fAufg+'</span>');
       if(offenBank>0) parts.push('<span class="tBank">'+offenBank+' '+(offenBank!==1?'Eingänge':'Eingang')+' offen</span>');
       if(offenDok>0) parts.push('<span class="tDok">'+offenDok+' Beleg'+(offenDok!==1?'e':'')+' unbestätigt</span>');
       if(_fInfo) parts.push('<span class="tInfo">'+_fInfo+'</span>');   // Build 1331
@@ -26017,7 +26022,7 @@ function _naechsteFristen(){
     [2,5,8,11].forEach(function(mo){
       out.push({label:'Einkommensteuer-Vorauszahlung', typ:'est', info:true, datum:new Date(yy,mo,10)});   // Build 1331: nur Info
     });
-    out.push({label:'GVL-Meldungen für '+(yy-3)+' abgeben', typ:'gvl', datum:new Date(yy,11,31)});
+    out.push({label:'GVL-Meldungen für '+(yy-3)+' abgeben', typ:'gvl', jahr:yy-3, datum:new Date(yy,11,31)});
   }
   out=out.filter(function(f){return f.datum>=now;}).sort(function(a,b){return a.datum-b.datum;});
   return out;
@@ -26034,17 +26039,43 @@ function _fristInfo1331(){
   }
   return null;
 }
+function _gvlGemeldet1356(){
+  var f=window._fristAktuell1356; if(!f||f.typ!=='gvl') return;
+  // Rueckfrage als ruhiges Blatt statt System-Dialog (Zen-Look)
+  var alt=document.getElementById('gvl-sheet1356'); if(alt) alt.remove();
+  var ov=document.createElement('div'); ov.id='gvl-sheet1356';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(28,27,25,.28);z-index:3000;display:flex;align-items:flex-end;justify-content:center';
+  ov.innerHTML='<div style="background:var(--paper2);border-radius:20px 20px 0 0;padding:26px 22px 40px;width:100%;max-width:480px;text-align:center">'
+    +'<div style="font-family:var(--serif);font-size:19px;color:var(--ink);margin-bottom:20px">GVL-Meldungen '+f.jahr+'</div>'
+    +'<button type="button" onclick="_gvlGemeldetJa1356('+f.jahr+')" style="width:100%;background:var(--accent);color:var(--paper);border:none;border-radius:12px;padding:14px;font-size:15px">Abgegeben</button>'
+    +'</div>';
+  ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
+  document.body.appendChild(ov);
+}
+function _gvlGemeldetJa1356(jahr){
+  var ov=document.getElementById('gvl-sheet1356'); if(ov) ov.remove();
+  var f={jahr:jahr};
+  if(!db.profil) db.profil={};
+  if(!db.profil.gvl_gemeldet) db.profil.gvl_gemeldet={};
+  db.profil.gvl_gemeldet[f.jahr]=new Date().toISOString().slice(0,10);
+  save(db);
+  try{ rHeute(); }catch(e){}
+  try{ showToast('GVL '+f.jahr+' abgehakt'); }catch(e){}
+}
 function _fristFaellig(){
   var now=new Date(); now.setHours(0,0,0,0);
   var eingereicht=(db.profil&&db.profil.ust_eingereicht)||{};
   var ff=_naechsteFristen();
+  var _gvlGem=(db.profil&&db.profil.gvl_gemeldet)||{};   // Build 1356
+  window._fristAktuell1356=null;
   for(var i=0;i<ff.length;i++){
     var f=ff[i];
     if(f.typ==='ust' && f.periode && eingereicht[f.periode]) continue;
+    if(f.typ==='gvl' && _gvlGem[f.jahr]) continue;   // Build 1356: als gemeldet abgehakt
     if(f.info) continue;   // Build 1331: Infos (ESt-Vorauszahlung) sind keine Aufgabe, siehe _fristInfo1331
     var tage=Math.round((f.datum-now)/864e5);
     var vorlauf=f.typ==='gvl'?14:5;
-    if(tage<=vorlauf && tage>=0) return f.label;
+    if(tage<=vorlauf && tage>=0){ window._fristAktuell1356=f; return f.label; }
   }
   return null;
 }
