@@ -570,6 +570,7 @@ select.sheet-input{padding-right:28px}
       <div class="zt" id="heute-zen-title">Alles ist erfasst.</div>
       <div class="zs" id="heute-zen-sub"></div>
       <div class="heute-nums" id="heute-nums"></div>
+      <div id="heute-weitere1352" style="display:none;font-size:11px;color:var(--ink3);margin-top:8px"></div>
       <div style="font-size:9px;color:var(--ink4);margin-top:6px;letter-spacing:.04em">Build <span id="heute-build-nr">…</span></div>
     </div>
     <div class="settings-group">
@@ -1148,7 +1149,8 @@ select.sheet-input{padding-right:28px}
     <div id="zahl-year-pills" style="display:flex;gap:7px;padding:4px 0 12px;flex-wrap:wrap"></div>
     <div style="text-align:center;padding:10px 0 6px">
       <div style="font-family:var(--serif);font-size:38px;font-weight:500;color:var(--ink);letter-spacing:-1px" id="zahl-total">€ 0,00</div>
-      <div id="zahl-total-label" style="font-size:10px;text-transform:uppercase;letter-spacing:2px;color:var(--ink2);margin-top:3px">Honorar</div>
+      <div id="zahl-weitere1352" style="display:none;font-size:11px;color:var(--ink3);margin-top:2px"></div>
+      <div id="zahl-total-label" style="font-size:10px;text-transform:uppercase;letter-spacing:2px;color:var(--ink2);margin-top:14px">Honorar</div>
     </div>
     <!-- Segment-Switcher -->
     <div style="display:flex;border:1px solid var(--hair);border-radius:11px;overflow:hidden;margin:8px 0 12px">
@@ -5667,7 +5669,10 @@ window._BETA_TESTER = (function(){
   // Build 1347: Im GVL-Kreis heisst "Sendung" jetzt "Free TV" (Pay-TV bleibt mitgezaehlt).
   // Build 1348: Zusaetze hinter den Kategorien im GVL-Kreis entfernt.
   // Build 1349: "Free TV" heisst "TV" (Free und Pay-TV, beides zaehlt fuer die GVL).
-  if(elH) elH.textContent = '1349';
+  // Build 1350: Sendernamen mit Klammerzusatz vereinheitlicht, auch beim Recherche-Knopf.
+  // Build 1351: Recherche-Knopf nimmt bekannte Produktionen ohne KI, sonst deutsche Fassung je Staffel; Navy CIS = NCIS.
+  // Build 1352: GVL und weitere Einnahmen ohne Termin als eigene Zeile auf Startseite und in Mein Jahr.
+  if(elH) elH.textContent = '1354';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -6833,7 +6838,14 @@ function openDetail(id){
       if(_btRaw){
         try{
           var _kl3 = allDoks.filter(function(x){
-            var k = _klassifiziereAbrechnung(null, x);
+            // Build 1354 (Tim 17.12.2026, Rechnung 15/2026 Winterschlaf Hoerspiel): in der
+            // Vorschau vor "Aenderungen speichern" gibt es noch kein ab-Objekt, und
+            // _klassifiziereAbrechnung liest die Nummer nur aus ab. Eine eigene Rechnung
+            // (NN/YYYY) galt deshalb nicht als Klasse 3, verglichen wurde 400 netto gegen
+            // 428 inkl. USt, das Gage-Feld wurde rot. Jetzt geht die Nummer vom Termin
+            // bzw. Beleg mit, so wie nach dem Speichern ueber dbv2.
+            var _gnr1354 = String(t.gutschrift_nr||x.gutschrift_nr||'').trim();
+            var k = _klassifiziereAbrechnung(_gnr1354 ? {gutschrift_nr:_gnr1354} : null, x);
             return k==='2' || k==='3';
           });
           if(_kl3.length){
@@ -8089,6 +8101,9 @@ function _senderName1345(n){
     'magenta tv':'MagentaTV','magentatv':'MagentaTV','wow':'WOW','sky deutschland':'Sky','sky germany':'Sky','das erste':'Das Erste','zdf neo':'ZDFneo','zdfneo':'ZDFneo','netflix':'Netflix','crunchyroll':'Crunchyroll','joyn':'Joyn','fx/disney+':'Disney+','tv':'TV','adn':'ADN'};
   if(M[k]) return M[k];
   for(var x in _SENDER_ART1345){ if(x.toLowerCase()===k) return x; }
+  // Build 1350: Zusaetze in Klammern weg ("Prime Video (Amazon)", "Sky (WOW)").
+  var k2=k.replace(/\([^)]*\)/g,' ').replace(/\s+/g,' ').trim();
+  if(k2 && k2!==k) return _senderName1345(k2);
   return n;
 }
 function _senderArt1345(n){ return _SENDER_ART1345[_senderName1345(n)]||''; }
@@ -8099,6 +8114,7 @@ var _STUDIOS1345=/^(eva|ffs|rc|iyuno|interopa|arena|oxygen|eurosync|vsi|mobydok|
 function _prodTitel1345(t){
   var x=String(t.titel||'');
   var teile=x.split(/\s+\/\s+/); x=teile[teile.length-1];
+  x=x.replace(/^navy\s*cis\b/i,'NCIS').replace(/\s*-\s*\d{1,2}\s*-\s*$/,'');   // Build 1351
   x=x.replace(/\([^)]*\)/g,' ').replace(/\b\d*\s*(retakes?|pick-?ups?|finals?|nachaufnahmen?|nachsynchro|ads?)\b/ig,' ')
      .replace(/\b(s|staffel|season)\s*\d+\b/ig,' ').replace(/\s+/g,' ').trim();
   return x;
@@ -13954,10 +13970,25 @@ function rHeute(){
         var _st=(typeof _terminZahlStatus==='function')?_terminZahlStatus(t.id):'';
         if(_st==='bezahlt') _bez+=_net; else _off+=_net;
       });
+      // Build 1353: Variante B. Erste Zahl ist das Jahr inkl. Nachverguetung (GVL, Ausschuettungen,
+      // Nachgagen ohne Termin). Bezahlt und Offen enthalten sie mit, Bezahlt + Offen = Jahr.
+      var _w1353={summe:0,bezahlt:0}; try{ _w1353=_weitereEinnahmen1352(_yr); }catch(e){}
+      var _sub1353='';
+      if(_w1353.summe>0){
+        _bez+=_w1353.bezahlt; _off+=Math.round((_w1353.summe-_w1353.bezahlt)*100)/100;
+        // Tim 17.12.: keine Nachverguetungs-Info auf der Startseite, die steht in Mein Jahr.
+      }
       _nEl.innerHTML =
-         '<div><div class="k">DISPO</div><div class="v">'+fmtEur(_disp)+'</div></div>'
+         '<div>'+'<div class="k">'+(_w1353.summe>0?'JAHR':'DISPO')+'</div><div class="v">'+fmtEur(_disp+_w1353.summe)+'</div>'+_sub1353+'</div>'
         +'<div><div class="k">BEZAHLT</div><div class="v" style="color:var(--accent)">'+fmtEur(_bez)+'</div></div>'
         +'<div><div class="k">OFFEN</div><div class="v" style="color:var(--clay)">'+fmtEur(_off)+'</div></div>';
+      // Build 1352: GVL und weitere Einnahmen ohne Termin, ruhig unter den drei Zahlen.
+      try{
+        var _w1352h=_weitereEinnahmen1352(_yr), _wh=document.getElementById('heute-weitere1352');
+        if(_wh){
+          _wh.style.display='none'; // Build 1353: steckt jetzt in den drei Zahlen
+        }
+      }catch(e){}
     }
   }catch(e){}
   if(zt&&zs){
@@ -20980,110 +21011,145 @@ function _kiJsonAusAntwort1338(data){
   return JSON.parse(treffer[treffer.length-1]);
 }
 
+// ── Build 1351: Recherche-Knopf wie der Monatslauf ──────────────────────
+// Tim 16.12.2026: Bei "NCIS" fand der Knopf "CBS" (US-Sender) statt Sat.1.
+// 1. Kennt die App die Produktion schon aus anderen Terminen (gleicher Titel,
+//    gleiche Staffel, oder ein einziger Sender ueber alle Staffeln), nimmt sie
+//    diesen Sender, ohne KI und ohne Kosten. "Navy CIS" gilt als "NCIS".
+// 2. Sonst fragt der Knopf nach der DEUTSCHEN Fassung genau dieser Staffel
+//    (Prompt wie Build 1345) und schreibt nur mit Websuche ab 90 %.
+// 3. Beim App-Start fuellt dieselbe Logik leere Sender und alte KI-Schaetzungen
+//    still aus bekannten Produktionen auf. Eigene Eintraege bleiben.
+function _senderBekannt1351(t){
+  try{
+    var ti=_prodTitel1345(t).toLowerCase(); if(ti.length<2) return null;
+    var st=_hatStaffel1345(t)?String(_staffelVonTermin(t)):'';
+    var gleich={}, alle={}, beispiel={};
+    (db.termine||[]).forEach(function(o){
+      if(o===t || !o.sender) return;
+      if(/^KI/.test(o.sender_quelle||'') && !_istHand1345(o)) return;   // alte Schaetzungen zaehlen nicht
+      if(_prodTitel1345(o).toLowerCase()!==ti) return;
+      var s=_senderName1345(o.sender); if(!_senderArt1345(s)) return;    // nur bekannte deutsche Sender
+      alle[s]=(alle[s]||0)+1; beispiel[s]=o;
+      if(st && _hatStaffel1345(o) && String(_staffelVonTermin(o))===st) gleich[s]=(gleich[s]||0)+1;
+    });
+    var g=Object.keys(gleich), a=Object.keys(alle);
+    if(g.length===1) return {sender:g[0], titel:_prodTitel1345(beispiel[g[0]]), staffel:st};
+    if(!g.length && a.length===1) return {sender:a[0], titel:_prodTitel1345(beispiel[a[0]]), staffel:''};
+    return null;
+  }catch(e){ return null; }
+}
+function _senderSchreiben1351(t, sender, quelle){
+  var key=_prodKey1345(t), n=0;
+  (db.termine||[]).forEach(function(o){
+    if(o!==t && _prodKey1345(o)!==key) return;
+    if(o.sender && _istHand1345(o)) return;
+    if(o.sender && !/^KI/.test(o.sender_quelle||'') && o!==t) return;
+    if(o===t && o.sender && !/^KI/.test(o.sender_quelle||'') && !_istHand1345(o) && o.sender===sender) return;
+    if(o===t && o.sender && _istHand1345(o)) return;
+    if(o.sender && o.sender!==sender) o.sender_vorher1345=o.sender;
+    o.sender=sender; o.sender_quelle=quelle; n++;
+    if(!db._senderProProduktion) db._senderProProduktion={};
+    db._senderProProduktion[_senderProdKey(o)]={sender:sender,kuerzel:null};
+  });
+  return n;
+}
+function _senderBekanntFuellen1351(){
+  try{
+    var n=0;
+    (db.termine||[]).forEach(function(t){
+      if(t.sender && !/^KI/.test(t.sender_quelle||'')) return;
+      if(t.sender && _istHand1345(t)) return;
+      var b=_senderBekannt1351(t); if(!b) return;
+      if(t.sender===b.sender) return;
+      if(t.sender) t.sender_vorher1345=t.sender;
+      t.sender=b.sender; t.sender_quelle='wie '+b.titel; n++;
+    });
+    if(n) save(db);
+    return n;
+  }catch(e){ return 0; }
+}
+function _gageArtZuTyp1351(art){ return art==='kino'?'kino':art==='stream'?'streaming':(art==='free'||art==='pay')?'freetv':'unbekannt'; }
+function _gageRechercheZeigen1351(terminId, typ, platt, wahrsch, notiz){
+  var empfKG=typ==='streaming'?85:typ==='freetv'?80:typ==='kino'?100:null;
+  var empfRate=typ==='streaming'?4.20:typ==='freetv'?4.00:typ==='kino'?5.00:null;
+  var farbe=typ==='streaming'?'var(--ai)':typ==='freetv'?'var(--accent)':typ==='kino'?'var(--purple)':'#666';
+  var bg=typ==='streaming'?'var(--blue2)':typ==='freetv'?'var(--green2)':typ==='kino'?'#FDFCFA':'var(--card)';
+  var res=document.getElementById('gage-recherche-result'); if(!res) return;
+  res.style.display='block';
+  res.innerHTML='<div style="background:'+bg+';border:1.5px solid '+farbe+'44;border-radius:10px;padding:10px 12px">'
+    +'<div style="font-size:11px;font-weight:800;color:'+farbe+';margin-bottom:3px">'
+    +(typ==='streaming'?'Streaming':typ==='freetv'?'TV':typ==='kino'?'Kino':'Unbekannt')
+    +(platt?' · '+esc(platt):'')
+    +(wahrsch?' <span style="font-weight:400;color:#888">('+wahrsch+'% sicher)</span>':'')+'</div>'
+    +(notiz?'<div style="font-size:11px;color:#666;margin-bottom:8px">'+notiz+'</div>':'')
+    +(empfKG?'<div style="font-size:12px;color:#555;margin-bottom:8px">Empfehlung: <b>'+empfKG+'€</b> KG · <b>'+empfRate+'€</b>/Take</div>':'')
+    +(empfKG?'<button type="button" onclick="setGagePreset(\''+terminId+'\','+empfKG+','+empfRate+');document.getElementById(\'gage-recherche-result\').style.display=\'none\'" style="width:100%;background:'+farbe+';color:#fff;border:none;border-radius:8px;padding:8px;font-size:12px;font-weight:800;cursor:pointer;touch-action:manipulation">→ Übernehmen</button>':'')
+    +'</div>';
+}
+
 function terminGageRecherche(terminId){
   var t=(db.termine||[]).find(function(x){return x.id===terminId;});
   if(!t){ showToast('Termin nicht gefunden'); return; }
-  var key=(db.profil&&db.profil.apiKey)||localStorage.getItem('anthropic_api_key')||'';
-  if(!key){ showToast('Kein API-Key gesetzt'); return; }
-  // Immer nur t.titel verwenden — NIEMALS t.studio als Suchbegriff
-  // Studio (RC Production, Arena...) ist die Synchronfirma, kein Produktionstitel
-  var titel = (t.titel||'').trim();
-  // Staffel/Season-Suffix entfernen
-  titel = titel.replace(/\s+(S\d+|Season\s*\d+|Staffel\s*\d+|S\d+\s*EP\d+)\s*$/i, '').trim();
-  if(!titel){
-    showToast('Kein Produktionstitel — bitte zuerst Titel eintragen');
+  var titel=_prodTitel1345(t);
+  if(!titel){ showToast('Kein Produktionstitel — bitte zuerst Titel eintragen'); return; }
+  // 1. Bekannte Produktion: ohne KI
+  var bek=_senderBekannt1351(t);
+  if(bek){
+    var n0=_senderSchreiben1351(t, bek.sender, 'wie '+bek.titel);
+    if(n0) save(db);
+    try{ openDetail(terminId); }catch(e){}
+    _gageRechercheZeigen1351(terminId, _gageArtZuTyp1351(_senderArt1345(bek.sender)), bek.sender, 0,
+      'Aus deinen anderen Terminen von „'+esc(bek.titel)+'“'+(bek.staffel?' (Staffel '+esc(bek.staffel)+')':'')+', ohne KI.');
     return;
   }
-
+  // 2. Websuche nach der deutschen Fassung
+  var key=(db.profil&&db.profil.apiKey)||localStorage.getItem('anthropic_api_key')||'';
+  if(!key){ showToast('Kein API-Key gesetzt'); return; }
   var btn=document.getElementById('gage-recherche-btn');
-  var res=document.getElementById('gage-recherche-result');
   if(btn){ btn.textContent='Suche…'; btn.style.opacity='.6'; btn.disabled=true; }
-
-  var prompt='Produktionstitel: "'+titel+'"\nSynchronstudio: "'+(t.studio||'unbekannt')+'"\n\n'
-    +'Achtung: Das Synchronstudio (z.B. Arena, VSI, RC Production, Interopa) ist NICHT der Sender oder Streamingdienst!\n'
-    +'Der Titel kann Tippfehler enthalten oder ein deutscher Arbeitstitel sein. Suche im Web nach der Produktion, '
-    +'auch nach sehr neuen Serien und Filmen, und finde heraus, wo sie erstveroeffentlicht wurde oder wird.\n'
-    +'Frage: Ist dieser Produktionstitel eine Free-TV, Streaming oder Kino-Produktion? Antworte am Ende NUR mit JSON:\n'
-    +'{"typ":"freetv"|"streaming"|"kino"|"unbekannt","plattform":"z.B. Netflix, ARD, ZDF, Amazon, Disney+ etc.","wahrsch":80,"notiz":"kurze Begründung"}';
-
+  var p={titel:titel, termine:[t], von:t.datum||'', sender:''};
+  var prompt=_senderPrompt1345(p,false);
+  function fertigKnopf(){ var b=document.getElementById('gage-recherche-btn'); if(b){ b.textContent='TV / Streaming recherchieren'; b.style.opacity='1'; b.disabled=false; } }
   _gageRechercheAnfrage1338(key, prompt).then(function(data){
-    if(btn){ btn.textContent='TV / Streaming recherchieren'; btn.style.opacity='1'; btn.disabled=false; }
+    fertigKnopf();
     if(data.error){
       var errType=data.error.type||'';
       var msg=errType==='rate_limit_error'?'API-Limit erreicht – kurz warten und nochmal versuchen'
              :errType==='authentication_error'?'API-Key ungültig'
+             :/credit balance/i.test(data.error.message||'')?'API-Guthaben leer'
              :data.error.message||'API Fehler';
       showToast(msg);
-      if(res){ res.style.display='block'; res.innerHTML='<div style="color:var(--orange);font-size:12px">'+msg+'</div>'; }
+      var r0=document.getElementById('gage-recherche-result');
+      if(r0){ r0.style.display='block'; r0.innerHTML='<div style="color:var(--orange);font-size:12px">'+esc(msg)+'</div>'; }
       return;
     }
     try{
-      var j=_kiJsonAusAntwort1338(data);
-      var typ=j.typ||'unbekannt';
-      var platt=j.plattform||'';
-      var wahrsch=j.wahrsch||0;
-      var notiz=String(j.notiz||'').replace(/[<>&]/g,function(c){return c==='<'?'&lt;':c==='>'?'&gt;':'&amp;';});
-      if(data._ohneSuche1338) notiz=(notiz?notiz+' ':'')+'(ohne Websuche, nur KI-Wissen)';
-      // ── Build 1174: Sender bei hoher Sicherheit direkt eintragen ────────
-      // Der Knopf zeigte das Ergebnis bisher nur an. Die Hintergrund-Recherche
-      // (_terminSenderRecherche, Z. ~7149) schreibt den Sender dagegen seit
-      // jeher ins Feld, ab 85 % Sicherheit. Hier dieselbe Mechanik, aber mit
-      // der von Tim gesetzten Schwelle von 90 %: wer den Knopf bewusst
-      // druckt, will das Ergebnis auch uebernommen haben.
-      // Uebertragen wird auf alle Termine derselben Produktion (_senderProdKey),
-      // aber nur auf solche OHNE Sender: ein manuell gesetzter Wert bleibt.
-      var _sndNeu1174 = false;
-      if(platt && wahrsch >= 90){
-        var _pk1174 = _senderProdKey(t);
-        if(!db._senderProProduktion) db._senderProProduktion = {};
-        db._senderProProduktion[_pk1174] = { sender: platt, kuerzel: null };
-        (db.termine||[]).forEach(function(o){
-          if(o.sender) return;
-          if(_senderProdKey(o) !== _pk1174) return;
-          o.sender = platt;
-          o.sender_quelle = 'KI ' + wahrsch + '%';
-          _sndNeu1174 = true;
-        });
-        if(_sndNeu1174){
-          save(db);
-          showToast('Sender eingetragen: ' + platt);
-          try { openDetail(terminId); } catch(e){}
-        }
+      var j=_jsonAusAntwort1345(data);
+      var platt=_senderName1345(j.sender||'');
+      var art=j.art||_senderArt1345(platt)||'';
+      var typ=_gageArtZuTyp1351(art);
+      var wahrsch=+j.wahrsch||0;
+      var notiz=esc(String(j.notiz||''));
+      if(data._ohneSuche1338) notiz=(notiz?notiz+' ':'')+'(ohne Websuche, nur KI-Wissen, nicht eingetragen)';
+      if(platt && wahrsch>=90 && !data._ohneSuche1338){
+        var h=_heute1345();
+        var n=_senderSchreiben1351(t, platt, 'Recherche '+h.slice(5,7)+'/'+h.slice(0,4));
+        try{
+          if(!db._sender1345) db._sender1345={start:h,monat:h.slice(0,7),jahr:'',p:{},log:[]};
+          var m=db._sender1345.p[_prodKey1345(t)]||(db._sender1345.p[_prodKey1345(t)]={});
+          m.s=h; m.sErg=platt; m.art=art; m.z=h; m.zweit=_zweitMischen1345(m.zweit, j.zweit, platt);
+        }catch(eS){}
+        save(db);
+        if(n) showToast('Sender eingetragen: '+platt);
+        try{ openDetail(terminId); }catch(e){}
       }
-      var empfKG=typ==='streaming'?85:typ==='freetv'?80:typ==='kino'?100:null;
-      var empfRate=typ==='streaming'?4.20:typ==='freetv'?4.00:typ==='kino'?5.00:null;
-      var farbe=typ==='streaming'?'var(--ai)':typ==='freetv'?'var(--accent)':typ==='kino'?'var(--purple)':'#666';
-      var bg=typ==='streaming'?'var(--blue2)':typ==='freetv'?'var(--green2)':typ==='kino'?'#FDFCFA':'var(--card)';
-      // ── Build 1185: Panel nach dem Sender-Eintrag frisch adressieren ──────
-      // Build 1174 traegt den Sender ein und ruft danach openDetail() (Z. ~16783).
-      // Das baut die Detailansicht komplett neu auf. Die oben geholte Referenz
-      // `res` zeigte danach auf ein Element, das nicht mehr im Dokument haengt —
-      // das Ergebnis landete im Nichts. Sichtbar wurde nur der Sender-Toast, das
-      // Panel mit dem Uebernehmen-Knopf erschien erst beim zweiten Klick, wenn
-      // der Sender schon stand und openDetail nicht mehr lief.
-      // Beide Ergebnisstufen kommen aus derselben einen API-Antwort, es gab nie
-      // einen Grund fuer zwei Klicks. Deshalb hier das Element neu holen statt
-      // die alte Referenz zu benutzen.
-      var _res1185 = document.getElementById('gage-recherche-result') || res;
-      if(_res1185){
-        _res1185.style.display='block';
-        _res1185.innerHTML='<div style="background:'+bg+';border:1.5px solid '+farbe+'44;border-radius:10px;padding:10px 12px">'
-          +'<div style="font-size:11px;font-weight:800;color:'+farbe+';margin-bottom:3px">'
-          +(typ==='streaming'?'Streaming':typ==='freetv'?'Free TV':typ==='kino'?'Kino':'Unbekannt')
-          +(platt?' · '+platt:'')
-          +' <span style="font-weight:400;color:#888">('+wahrsch+'% sicher)</span></div>'
-          +(notiz?'<div style="font-size:11px;color:#666;margin-bottom:8px">'+notiz+'</div>':'')
-          +(empfKG?'<div style="font-size:12px;color:#555;margin-bottom:8px">Empfehlung: <b>'+empfKG+'€</b> KG · <b>'+empfRate+'€</b>/Take</div>':'')
-          +(empfKG?'<button type="button" onclick="setGagePreset(\''+terminId+'\','+empfKG+','+empfRate+');document.getElementById(\'gage-recherche-result\').style.display=\'none\'" style="width:100%;background:'+farbe+';color:#fff;border:none;border-radius:8px;padding:8px;font-size:12px;font-weight:800;cursor:pointer;touch-action:manipulation">→ Übernehmen</button>':'')
-          +'</div>';
-      }
+      _gageRechercheZeigen1351(terminId, typ, platt, wahrsch, notiz);
     }catch(e){
-      if(res){ res.style.display='block'; res.innerHTML='<div style="color:var(--orange);font-size:12px">Konnte Ergebnis nicht auswerten</div>'; }
+      var r1=document.getElementById('gage-recherche-result');
+      if(r1){ r1.style.display='block'; r1.innerHTML='<div style="color:var(--orange);font-size:12px">Konnte Ergebnis nicht auswerten</div>'; }
     }
-  }).catch(function(err){
-    if(btn){ btn.textContent='TV / Streaming recherchieren'; btn.style.opacity='1'; btn.disabled=false; }
-    showToast('Fehler: '+err.message);
-  });
+  }).catch(function(err){ fertigKnopf(); showToast('Fehler: '+err.message); });
 }
 
 function _dokResearchProduktion(d, key, cb){
@@ -29726,9 +29792,19 @@ function rZahlungen(){
   var ofEl=document.getElementById('zahl-offen');
   var abgEl=document.getElementById('zahl-abgerechnet');
   var bzEl=document.getElementById('zahl-bezahlt');
-  if(totEl) totEl.textContent=fmtEur(totalAll);
+  // Build 1353: grosse Zahl = Jahr inkl. Nachverguetung, Bezahlt ebenso.
+  var _w1353j={summe:0,bezahlt:0}; try{ _w1353j=_weitereEinnahmen1352(_zahlYear); }catch(e){}
+  if(totEl) totEl.textContent=fmtEur(totalAll+_w1353j.summe);
   var lblEl=document.getElementById('zahl-total-label');
-  if(lblEl) lblEl.textContent='Kalkuliert '+_zahlYear+' · '+fmtEur(bezahltAll)+' bezahlt';
+  if(lblEl) lblEl.textContent='Kalkuliert '+_zahlYear+' · '+fmtEur(bezahltAll+_w1353j.bezahlt)+' bezahlt';
+  // Build 1352: GVL und Nachverguetungen (Belege ohne Termin) als eigene Zeile, dazu die Gesamtsumme.
+  try{
+    var _w1352=_weitereEinnahmen1352(_zahlYear), _wEl=document.getElementById('zahl-weitere1352');
+    if(_wEl){
+      if(_w1352.summe>0){ _wEl.style.display='block'; _wEl.textContent='davon Nachvergütung '+fmtEur(_w1352.summe); }
+      else _wEl.style.display='none';
+    }
+  }catch(e){}
   if(ofEl) ofEl.textContent=fmtEur(offenAll);
   if(abgEl) abgEl.textContent=fmtEur(abgAll);
   if(bzEl) bzEl.textContent=fmtEur(bezahltAll);
@@ -30176,6 +30252,36 @@ function rZahlungen(){
     html+=_regieStatHtml1246(_allZ, calcNet);   // Build 1255: nur Termine mit gueltiger Zeit   // Build 1246; 1248: calcNet ist lokal in rZahlungen, daher uebergeben
     el.innerHTML=html; return;
   }
+}
+
+// ── Build 1352: Einnahmen ohne Termin ─────────────────────────────────
+// Tim 16.12.2026: Startseite und Mein Jahr zaehlen nur Termine. GVL-Ausschuettungen,
+// Nachverguetungen (z. B. Netflix) und eigene Rechnungen ohne Termin fehlten im
+// Jahresbild, 2026 rund 17.000 EUR. Gezaehlt wird netto (ust_basis) aus dbv2,
+// nur Belege ohne Terminverknuepfung und nicht ueberholt; Jahr = steuer_jahr,
+// sonst Ausstellungsdatum. Die Analysen nach Studio/Sender bleiben bei den Terminen.
+function _weitereEinnahmen1352(jahr){
+  var out={summe:0,bezahlt:0,anzahl:0,gvl:0};
+  try{
+    if(typeof dbv2==='undefined'||!dbv2||!dbv2.abrechnungen) return out;
+    var verkn={};
+    (dbv2.abrechnung_termin_links||[]).forEach(function(l){ verkn[l.abrechnung_id]=1; });
+    var abr={}; (dbv2.abrechner||[]).forEach(function(a){ abr[a.id]=a; });
+    dbv2.abrechnungen.forEach(function(a){
+      if(!a || a._ueberholt_durch || verkn[a.id]) return;
+      var j=String(a.steuer_jahr||String(a.ausstellungs_datum||'').slice(0,4));
+      if(j!==String(jahr)) return;
+      var b=parseFloat(a.brutto)||0, basis=parseFloat(a.ust_basis);
+      var netto=(basis>0||basis<0)?basis:(a.ust_satz>0?b/(1+parseFloat(a.ust_satz)):b);
+      if(!netto) return;
+      out.summe+=netto; out.anzahl++;
+      if(a.zahlungs_datum||a.zahlungsgruppe_id) out.bezahlt+=netto;
+      var n=((abr[a.abrechner_id]||{}).name||'');
+      if(/^GVL/i.test(n)) out.gvl+=netto;
+    });
+    out.summe=Math.round(out.summe*100)/100; out.bezahlt=Math.round(out.bezahlt*100)/100; out.gvl=Math.round(out.gvl*100)/100;
+  }catch(e){}
+  return out;
 }
 
 // ── Build 1346: GVL-Kreis ────────────────────────────────────────────
@@ -31599,7 +31705,7 @@ function suchHL(text,q){
   // Build 930: Auto-Sync ENTKOPPELT vom Boot-Pfad — App ist sofort interaktiv,
   // Import laeuft im naechsten Idle-Frame nach (kein Ruckeln am Start).
   (window.requestIdleCallback||function(f){setTimeout(f,400);})(function(){ autoSyncBootFetch(); });
-  setTimeout(function(){ try{ _senderLauf1345(); }catch(e){} }, 9000);   // Build 1345
+  setTimeout(function(){ try{ _senderBekanntFuellen1351(); }catch(e){} try{ _senderLauf1345(); }catch(e){} }, 9000);   // Build 1345/1351
   updateMahnBadgeOnLoad();
   _updateHolviAbgleichBadge();
   // Build 733: V2-Sync beim App-Start — räumt Altlasten auf
