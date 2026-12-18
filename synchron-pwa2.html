@@ -1150,6 +1150,7 @@ select.sheet-input{padding-right:28px}
     <div style="text-align:center;padding:10px 0 6px">
       <div style="font-family:var(--serif);font-size:38px;font-weight:500;color:var(--ink);letter-spacing:-1px" id="zahl-total">€ 0,00</div>
       <div id="zahl-weitere1352" style="display:none;font-size:11px;color:var(--ink3);margin-top:2px"></div>
+      <div id="zahl-vorjahr1358" style="display:none;font-size:11px;color:var(--ink3);margin-top:1px"></div>
       <!-- Build 1355 (Tim 17.12.): Zeile "Kalkuliert · bezahlt" ausgeblendet --><div id="zahl-total-label" style="display:none;font-size:10px;text-transform:uppercase;letter-spacing:2px;color:var(--ink2);margin-top:14px">Honorar</div>
     </div>
     <!-- Segment-Switcher -->
@@ -5672,7 +5673,7 @@ window._BETA_TESTER = (function(){
   // Build 1350: Sendernamen mit Klammerzusatz vereinheitlicht, auch beim Recherche-Knopf.
   // Build 1351: Recherche-Knopf nimmt bekannte Produktionen ohne KI, sonst deutsche Fassung je Staffel; Navy CIS = NCIS.
   // Build 1352: GVL und weitere Einnahmen ohne Termin als eigene Zeile auf Startseite und in Mein Jahr.
-  if(elH) elH.textContent = '1356';
+  if(elH) elH.textContent = '1362';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -15984,7 +15985,7 @@ function rZahlungsStatistik(jahr){
   if(!belege.length) return '';
 
   // Pro Studio: Zahlungsdauer berechnen
-  var studioMap = {};
+  var studioMap = {}, _abrMap1359 = {};
   belege.forEach(function(ab){
     var studio = _mahnBelegStudio(ab) || 'Unbekannt';
     // ── Build 1206: ab dem Aufnahmetag messen, nicht ab der Gutschrift ──────
@@ -16002,6 +16003,13 @@ function rZahlungsStatistik(jahr){
     if(tage < 0 || tage > 365) return; // Ausreißer ignorieren
     if(!studioMap[studio]) studioMap[studio] = [];
     studioMap[studio].push(tage);
+    // Build 1359 (Tim 18.12.2026): Anteil bis zur Abrechnung (Aufnahmetag bis Belegdatum)
+    if(ab.leistungs_datum_von && ab.ausstellungs_datum){
+      var _ta = Math.round((new Date(ab.ausstellungs_datum)-new Date(ab.leistungs_datum_von))/(1000*60*60*24));
+      // Belegdatum gleich Aufnahmetag heisst meist: echtes Gutschrift-Datum nicht erfasst
+      // (Arena, Cinephon, Studio Hamburg, VSI speichern so). Nicht als 0 Tage zaehlen.
+      if(_ta > 0 && _ta <= tage){ if(!_abrMap1359[studio]) _abrMap1359[studio]=[]; _abrMap1359[studio].push(_ta); }
+    }
   });
 
   // ── Build 1206: was noch gar nicht abgerechnet ist ──────────────────────
@@ -16068,7 +16076,10 @@ function rZahlungsStatistik(jahr){
   var studios = Object.keys(studioMap).map(function(s){
     var werte = studioMap[s];
     var avg = Math.round(werte.reduce(function(a,b){return a+b;},0)/werte.length);
-    return {studio:s, avg:avg, count:werte.length, offen:_offenFuer1206(s)};
+    var _aw = _abrMap1359[s]||[];
+    // nur zeigen, wenn mindestens die Haelfte der Zahlungen ein echtes Belegdatum hat
+    var _abr = (_aw.length && _aw.length*2 >= werte.length) ? Math.round(_aw.reduce(function(a,b){return a+b;},0)/_aw.length) : null;
+    return {studio:s, avg:avg, count:werte.length, offen:_offenFuer1206(s), abr:_abr};
   }).sort(function(a,b){return a.avg-b.avg;});
 
   if(!studios.length) return '';
@@ -16095,6 +16106,7 @@ function rZahlungsStatistik(jahr){
       +'<div style="background:'+(s.avg<=14?'var(--accent)':s.avg<=30?'var(--orange)':s.avg<=60?'var(--orange)':'var(--red)')+';border-radius:4px;height:6px;width:'+balkenBreite+'%"></div>'
       +'</div>'
       +'<div style="font-size:10px;color:var(--ink3);margin-top:2px">'+b.label
+      +(s.abr!=null ? ' · davon Ø '+s.abr+' Tag'+(s.abr===1?'':'e')+' bis zur Abrechnung' : '')
       // Build 1206: offene Aufnahmetage direkt neben die Bewertung. Ohne diese
       // Zeile behauptet die Liste "Schnellzahler" fuer ein Studio, das seit
       // Monaten nichts abrechnet.
@@ -27659,6 +27671,34 @@ function mahnGemahntUndo(belegId){
 //    (sonst Auszahlung), nicht mahnbar. Realfall Korrektur 10/2026: 256,38 EUR bis 30.11.2026.
 // Gegen Backup 06.11.2026 14:23 geprueft: ausser den drei aktuell offenen (zwei GVL, eine SH) gibt es
 // keinen unbezahlten GVL- oder SH-Beleg, also keine Altlasten-Flut.
+// Build 1361 (Tim 18.12.2026, TNT): Korrektur = Storno (negativ) + Neufassung zum selben
+// Termin. Die alte Gutschrift ist meist schon bezahlt, offen ist nur die Differenz. Bisher
+// galt die Neufassung voll als offen (TNT 134/20260802: 127 statt 25,20; 20260804: 450,40
+// statt 80,80) und der Storno fiel heraus. Paarung: unbezahlter Storno und unbezahlte
+// Neufassung desselben Abrechners mit gemeinsamem Termin.
+var _korrCache1361 = {key:null, paar:{}};
+function _korrPaare1361(){
+  var A = dbv2.abrechnungen||[], L = dbv2.abrechnung_termin_links||[];
+  var key = A.length+'|'+L.length+'|'+A.reduce(function(n,a){ return n+(a.zahlungs_datum?1:0)+(a._ueberholt_durch?1:0); },0);
+  if(_korrCache1361.key === key) return _korrCache1361.paar;
+  var tv = {}; L.forEach(function(l){ (tv[l.abrechnung_id]=tv[l.abrechnung_id]||[]).push(l.termin_id); });
+  var offen = function(a){ return a && !a.zahlungs_datum && !a._ueberholt_durch; };
+  var pos = A.filter(function(a){ return offen(a) && (parseFloat(a.brutto)||0) > 0; });
+  var paar = {}, belegt = {};
+  A.filter(function(a){ return offen(a) && (parseFloat(a.brutto)||0) < 0; })
+   .sort(function(a,b){ return String(a.beleg_nr||'') < String(b.beleg_nr||'') ? -1 : 1; })
+   .forEach(function(st){
+     var ts = tv[st.id]||[]; if(!ts.length) return;
+     var kand = pos.filter(function(p){
+       return !belegt[p.id] && p.abrechner_id === st.abrechner_id
+         && (tv[p.id]||[]).some(function(t){ return ts.indexOf(t) >= 0; });
+     }).sort(function(a,b){ return String(a.beleg_nr||'') < String(b.beleg_nr||'') ? -1 : 1; });
+     var p = kand.filter(function(x){ return String(x.beleg_nr||'') > String(st.beleg_nr||''); })[0] || kand[0];
+     if(p){ paar[p.id] = st; belegt[p.id] = 1; }
+   });
+  _korrCache1361 = {key:key, paar:paar};
+  return paar;
+}
 function _zahlErwartung1305(ab){
   if(!ab || ab._ueberholt_durch || ab.zahlungs_datum) return null;
   if((parseFloat(ab.brutto)||0) <= 0) return null;
@@ -27677,6 +27717,13 @@ function _zahlErwartung1305(ab){
   if(/gvl/i.test(_mahnBelegStudio(ab))){
     return { art:'gvl', faellig: iso(new Date(new Date(fd0).getTime() + 14*86400000)),
              betrag: parseFloat(ab.auszahlung)||parseFloat(ab.brutto)||0, mahnbar:false };
+  }
+  var _st1361 = null; try{ _st1361 = _korrPaare1361()[ab.id] || null; }catch(e){}
+  if(_st1361){
+    var _diff = Math.round(((parseFloat(ab.brutto)||0) + (parseFloat(_st1361.brutto)||0))*100)/100;
+    if(!(_diff > 0.004)) return null;   // Storno und Neufassung heben sich auf
+    return { art:'studio', faellig: iso(new Date(new Date(fd0).getTime() + _MAHN_FAELLIG_TAGE*86400000)),
+             betrag: _diff, mahnbar:true, korrektur: _st1361.beleg_nr||'' };
   }
   return { art:'studio', faellig: iso(new Date(new Date(fd0).getTime() + _MAHN_FAELLIG_TAGE*86400000)),
            betrag: parseFloat(ab.brutto)||0, mahnbar:true };
@@ -27753,8 +27800,10 @@ function rMahnwesen(){
   window._mahnAuf1337 = window._mahnAuf1337 || {};
 
   // ── Zusammenfassung ──
+  var _naSumme1360 = 0; try{ _nochNichtAbgerechnet1360().forEach(function(g){ _naSumme1360 += g.summe; }); }catch(e){}
   var html = '<div style="font-size:13px;color:var(--ink3);margin:0 4px 4px">'
     + (offen.length ? '<b style="color:var(--ink);font-weight:600">'+fmtEur(summe)+'</b> offen · '+offen.length+' Gutschrift'+(offen.length===1?'':'en') : 'Keine offenen Gutschriften')
+    + (_naSumme1360>0 ? '<br><b style="color:var(--ink);font-weight:600">'+fmtEur(_naSumme1360)+'</b> noch nicht abgerechnet' : '')
     + (faellig.length ? ' · <span style="color:'+C.rot+'">'+faellig.length+' Nachfrage'+(faellig.length===1?'':'n')+' fällig</span>' : '')
     + '</div>';
 
@@ -27799,6 +27848,36 @@ function rMahnwesen(){
     html += '</div>';
   }
 
+  // ── Build 1360 (Tim 18.12.2026): Noch nicht abgerechnet ──
+  // Aufnahmetage der letzten 12 Monate, aelter als 6 Wochen, mit Dispo-Gage, ohne
+  // Gutschrift (kein Link in dbv2, keine gutschrift_nr). Bisher nur als Zahl im Reiter
+  // Dauer sichtbar; FFS hatte so 35 Tage seit Mai ohne Abrechnung, unbemerkt.
+  try{
+    var _na = _nochNichtAbgerechnet1360();
+    if(_na.length){
+      window._naGruppen1360 = {};
+      html += label('Noch nicht abgerechnet') + karteAuf;
+      _na.forEach(function(g, i){
+        window._naGruppen1360[g.key] = g;
+        var farbe = g.maxTage>90 ? C.rot : g.maxTage>60 ? C.warm : C.grau;
+        html += zeile("_mahnGruppeAuf1337('na:"+g.key+"')", farbe, esc(g.name),
+          g.termine.length+' Aufnahmetag'+(g.termine.length===1?'':'e')+' · '+esc(g.titel.slice(0,3).join(', '))+(g.titel.length>3?' …':''),
+          betragHtml(g.summe), g.maxTage+' Tage', i===0);
+        if(window._mahnAuf1337['na:'+g.key]){
+          g.termine.forEach(function(t){
+            html += '<div onclick="openDetail(\''+t.id+'\');switchView(\'termine\')" style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px 7px 34px;font-size:12px;color:var(--ink2);background:var(--paper);cursor:pointer">'
+              +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+kurz(t.datum)+' · '+esc(String(t.titel||'').split('(')[0])+'</span>'
+              +'<span style="flex:none">'+fmtEur(t._gage1360)+'</span></div>';
+          });
+          html += '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
+            +'<div onclick="_naMail1360(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:'+C.braun+';background:#fff;cursor:pointer">Nachfrage vorbereiten</div>'
+            +'</div>';
+        }
+      });
+      html += '</div>';
+    }
+  }catch(e){}
+
   // ── Unbezahlt nach Studio ──
   if(G.length){
     html += label('Unbezahlt · nach Studio') + karteAuf;
@@ -27815,8 +27894,10 @@ function rMahnwesen(){
           var log = _mahnLogGet(b.ab);
           html += '<div onclick="'+(b.tid?"openDetail('"+b.tid+"');switchView('termine')":'')+'" style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px 7px 34px;font-size:12px;color:var(--ink2);background:var(--paper);cursor:pointer">'
             +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(b.datum?kurz(b.datum)+' · ':'')+esc((b.titel[0]||('Beleg '+(b.ab.beleg_nr||''))).split('(')[0])
+            +(b.erw.korrektur?' <span style="color:var(--ink3)">· Korrektur, Differenz</span>':'')
             +(log.length?' <span style="color:var(--accent)">· gemahnt '+kurz(log[log.length-1])+'</span>':'')+'</span>'
-            +'<span style="flex:none">'+fmtEur(b.erw.betrag)+'</span></div>';
+            +'<span style="flex:none;display:flex;align-items:center;gap:8px">'+fmtEur(b.erw.betrag)
+            +'<span onclick="event.stopPropagation();_bezahltSheet1362(\''+b.ab.id+'\')" style="font-size:10.5px;padding:2px 8px;border:1px solid var(--hair);border-radius:10px;color:var(--ink3);background:#fff">bezahlt</span></span></div>';
         });
         if(g.mahnbar){
           var gemahnt = g.belege.filter(function(b){ return _mahnLogGet(b.ab).length; }).length;
@@ -27840,6 +27921,121 @@ function rMahnwesen(){
     +'Studios müssen binnen 30 Tagen zahlen (§ 271a BGB). Antippen zeigt die einzelnen Gutschriften.</div>';
   el.innerHTML = html;
 }
+function _nochNichtAbgerechnet1360(){
+  var heute = new Date(today()), ms = heute.getTime();
+  var grenzeAlt = new Date(ms - 365*86400000).toISOString().slice(0,10);
+  var grenzeNeu = new Date(ms - 42*86400000).toISOString().slice(0,10);
+  var verkn = {}; (dbv2.abrechnung_termin_links||[]).forEach(function(l){ verkn[l.termin_id]=1; });
+  // ELGA ist eine Abrechnungssoftware, kein Studio (Tim 18.12.2026). Steht sie im Termin,
+  // gilt das Studio der anderen Termine derselben Produktion.
+  var _sw = /^\s*elga\b/i;
+  var _studioVonTitel = {};
+  (db.termine||[]).forEach(function(x){
+    var st=String(x.studio||'').trim(), ti=String(x.titel||'').trim().toLowerCase();
+    if(st && ti && !_sw.test(st)){ (_studioVonTitel[ti]=_studioVonTitel[ti]||{})[st]=((_studioVonTitel[ti]||{})[st]||0)+1; }
+  });
+  var _echtesStudio = function(t){
+    var st=String(t.studio||'').trim(); if(!_sw.test(st)) return st;
+    var m=_studioVonTitel[String(t.titel||'').trim().toLowerCase()]; if(!m) return st;
+    return Object.keys(m).sort(function(a,b){ return m[b]-m[a]; })[0];
+  };
+  var G = {}, R = [];
+  (db.termine||[]).forEach(function(t){
+    if(!t || !t.datum || t.datum < grenzeAlt || t.datum > grenzeNeu) return;
+    if(verkn[t.id] || t.gutschrift_nr) return;
+    var studio = _echtesStudio(t); if(!studio) return;
+    var gage = (parseFloat(t.kommgage)||0) + (parseInt(t.takes)||0)*(parseFloat(t.rate)||0);
+    if(!(gage > 0)) return;
+    var key = studio.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').split(/[^a-z0-9]+/)[0] || studio;
+    if(!G[key]){ G[key] = {key:key, name:studio, termine:[], titel:[], summe:0, maxTage:0}; R.push(key); }
+    var g = G[key]; t._gage1360 = gage;
+    if(studio.length < g.name.length) g.name = studio;
+    g.termine.push(t); g.summe += gage;
+    var ti = String(t.titel||'').split('(')[0].trim(); if(ti && g.titel.indexOf(ti)<0) g.titel.push(ti);
+    var tage = Math.floor((ms - new Date(t.datum).getTime())/86400000); if(tage > g.maxTage) g.maxTage = tage;
+  });
+  return R.map(function(k){ var g=G[k]; g.termine.sort(function(a,b){ return a.datum<b.datum?-1:1; }); return g; })
+          .sort(function(a,b){ return b.summe - a.summe; });
+}
+function _naMailText1360(key){
+  // Nachfrage fuer Aufnahmetage ohne Gutschrift, nach Produktion gruppiert. Hat das Studio
+  // ausserdem unbezahlte Gutschriften, stehen sie mit Nummer davor (Tim 18.12.2026:
+  // nur Nummern, keine Betraege).
+  var g = (window._naGruppen1360||{})[key]; if(!g) return;
+  var profil = db.profil||{};
+  var P = {}, reih = [];
+  g.termine.forEach(function(t){
+    var ti = String(t.titel||'').split('(')[0].trim() || 'Aufnahme';
+    if(!P[ti]){ P[ti]=[]; reih.push(ti); }
+    P[ti].push(fd(t.datum));
+  });
+  var tage = reih.map(function(ti){ return ti+': '+P[ti].join(', '); }).join('\n');
+  var gs = [], kr = []; try{
+    var mg = (window._mahnGruppen1337||{})[key];
+    if(mg) mg.belege.forEach(function(b){
+      if(!(b.erw && b.erw.mahnbar && b.ab.beleg_nr && (parseFloat(b.ab.brutto)||0) > 0)) return;
+      if(b.erw.korrektur) kr.push(b.erw.korrektur+' und '+b.ab.beleg_nr); else gs.push(b.ab.beleg_nr);
+    }); gs.sort(); kr.sort();
+  }catch(e){}
+  var body = 'Hallo,\n\n'
+    + (gs.length ? 'diese Gutschriften liegen mir vor, die Zahlungen sind aber noch nicht eingegangen:\n\n'+gs.join('\n')+'\n\n' : '')
+    + (kr.length ? (gs.length?'Außerdem steht die Nachzahlung aus diesen Korrekturen noch aus':'Noch offen ist die Nachzahlung aus diesen Korrekturen')+':\n\n'+kr.join('\n')+'\n\n' : '')
+    + ((gs.length||kr.length) ? 'Zu diesen Aufnahmetagen habe ich noch keine Gutschrift bekommen:\n\n'
+                 : 'zu diesen Aufnahmetagen habe ich noch keine Gutschrift bekommen:\n\n')
+    + tage + '\n\n'
+    + 'Falls dazu noch eine Freigabe von mir fehlt, schicken Sie mir gern den Link.\n\n'
+    + 'Wäre es möglich, alles zeitnah abzurechnen und zu überweisen?\n\n'
+    + 'Viele Grüße\n'+(profil.name||'');
+  var subject = 'Offene Gagen'+(profil.name?', '+profil.name:'');
+  var mail = ''; try{ mail = _findStudioEmail(g.name||'') || ''; }catch(e){}
+  return {an:mail, betreff:subject, text:body};
+}
+function _naMail1360(key){
+  var m = _naMailText1360(key); if(!m) return;
+  window.location.href = 'mailto:'+m.an+'?subject='+encodeURIComponent(m.betreff)+'&body='+encodeURIComponent(m.text);
+}
+// Build 1362 (Tim 18.12.2026): Gutschrift von Hand als bezahlt markieren. Fuer Zahlungen,
+// die der Kontoabgleich nicht sieht, etwa vor Beginn der Kontodaten (EVA 2144/20251203,
+// bezahlt 23.12.2025). Schreibt wie der Kontoabgleich eine Zahlungsgruppe und den
+// zahlungs_datum-Anker, mit Snapshot und Rueckgaengig (Typ mev6_anker).
+function _bezahltSheet1362(abId){
+  var ab = (dbv2.abrechnungen||[]).find(function(x){ return x.id===abId; }); if(!ab) return;
+  var alt = document.getElementById('bez-sheet1362'); if(alt) alt.remove();
+  var ov = document.createElement('div'); ov.id='bez-sheet1362';
+  ov.style.cssText='position:fixed;inset:0;background:rgba(28,27,25,.28);z-index:3000;display:flex;align-items:flex-end;justify-content:center';
+  var vorschlag = today();
+  ov.innerHTML='<div style="background:var(--paper2);border-radius:20px 20px 0 0;padding:24px 22px 40px;width:100%;max-width:480px;text-align:center">'
+    +'<div style="font-family:var(--serif);font-size:19px;color:var(--ink);margin-bottom:4px">Gutschrift '+esc(ab.beleg_nr||'')+'</div>'
+    +'<div style="font-size:13px;color:var(--ink3);margin-bottom:16px">Wann ist das Geld eingegangen?</div>'
+    +'<input id="bez-datum1362" type="date" value="'+vorschlag+'" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid var(--hair);border-radius:12px;font-size:16px;margin-bottom:14px;background:#fff">'
+    +'<button type="button" onclick="_bezahltJa1362(\''+abId+'\')" style="width:100%;background:var(--accent);color:var(--paper);border:none;border-radius:12px;padding:14px;font-size:15px">Bezahlt</button>'
+    +'</div>';
+  ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
+  document.body.appendChild(ov);
+}
+function _bezahltJa1362(abId){
+  var inp = document.getElementById('bez-datum1362'); var d = inp && inp.value;
+  var ov = document.getElementById('bez-sheet1362'); if(ov) ov.remove();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d||'')) return;
+  var ab = (dbv2.abrechnungen||[]).find(function(x){ return x.id===abId; }); if(!ab) return;
+  var belege = [ab];
+  try{ var st = _korrPaare1361()[ab.id]; if(st) belege.push(st); }catch(e){}   // Korrektur: Storno mit abhaken
+  pushSnapshotVorAktion();
+  if(!dbv2.zahlungsgruppen) dbv2.zahlungsgruppen = [];
+  var gid = 'zg_'+uid(), before = [];
+  var betrag = belege.reduce(function(s,x){ return s+(parseFloat(x.auszahlung)||parseFloat(x.brutto)||0); },0);
+  dbv2.zahlungsgruppen.push({ id:gid, eingang_id:'manuell|'+ab.id, valuta:d, betrag:Math.round(betrag*100)/100,
+    gegenpartei:_mahnBelegStudio(ab)||'', match_typ:'MANUELL', konfidenz:100,
+    beleg_ids:belege.map(function(x){ return x.id; }), erstellt:new Date().toISOString(), quelle:'manuell1362' });
+  belege.forEach(function(x){
+    before.push({ id:x.id, zd:(x.zahlungs_datum!=null?x.zahlungs_datum:null), zgid:(x.zahlungsgruppe_id!=null?x.zahlungsgruppe_id:null), sj:(x.steuer_jahr!=null?x.steuer_jahr:null) });
+    x.zahlungs_datum = d; x.zahlungsgruppe_id = gid; x.steuer_jahr = d.slice(0,4);
+  });
+  logAction('mev6_anker', 'Von Hand bezahlt · '+(ab.beleg_nr||'')+' · '+fd(d), {grpIds:[gid], before:before});
+  save(db); saveV2(dbv2);
+  try{ showToast('✓ '+(ab.beleg_nr||'Gutschrift')+' bezahlt am '+fd(d)); }catch(e){}
+  rMahnwesen();
+}
 function _mahnGruppeAuf1337(key){ window._mahnAuf1337 = window._mahnAuf1337||{}; window._mahnAuf1337[key] = !window._mahnAuf1337[key]; rMahnwesen(); }
 function _mahnWartenAuf1337(key){ window._mahnAuf1337 = window._mahnAuf1337||{}; window._mahnAuf1337['w:'+key] = !window._mahnAuf1337['w:'+key]; rMahnwesen(); }
 function mahnEmailStudio1337(key){
@@ -27853,7 +28049,8 @@ function mahnEmailStudio1337(key){
   var zeilen = B.map(function(b){
     var ab=b.ab;
     return '  '+(b.titel.join(', ')||'-')+(b.datum?', Aufnahme '+fd(b.datum):'')
-      +(ab.beleg_nr?', Gutschrift '+ab.beleg_nr:'')+(ab.ausstellungs_datum?' vom '+fd(ab.ausstellungs_datum):'')+', '+fmtEur(b.erw.betrag);
+      +(ab.beleg_nr?', Gutschrift '+ab.beleg_nr:'')+(ab.ausstellungs_datum?' vom '+fd(ab.ausstellungs_datum):'')
+      +(b.erw.korrektur?' (Korrektur zu Storno '+b.erw.korrektur+', offene Differenz)':'')+', '+fmtEur(b.erw.betrag);
   }).join('\n');
   var subject = 'Zahlungseingang Gagenabrechnungen ('+B.length+' Gutschriften)';
   var body = 'Sehr geehrte Damen und Herren,\n\n'
@@ -29786,6 +29983,32 @@ function rZahlungen(){
   // Termine nach heute zaehlen nicht mit (sonst blaeht ein Novembertermin den Schnitt).
   // Start 01.01., bei Neueinsteigern ab ihrem ersten Termin ueberhaupt (sonst zu
   // niedrig). Vergangene Jahre: bis 31.12. EINE Rechnung fuer Studio- und Analyse-Tab.
+  // Build 1358 (Tim 18.12.2026): Vorjahresvergleich, gleicher Zeitraum. Nur Gagen aus
+  // Terminen (calcNet), ohne Nachverguetung: fuer 2025 sind keine GVL-Belege erfasst,
+  // ein Vergleich mit Nachverguetung waere geschoent. Laufendes Jahr: 01.01. bis heute,
+  // vergangenes Jahr: ganzes Jahr. Kein Wert, wenn das Vorjahr keine Termine hat oder
+  // die Erfassung erst spaeter im Vorjahr begann.
+  function _vorjahr1358(){
+    try{
+      var y=_zahlYear, py=y-1, now=new Date();
+      var hj=now.getFullYear(), stich=(y<hj)?'12-31':(String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'));
+      if(y>hj) return null;
+      var cur=0, prev=0, nPrev=0, nPrevG=0, erster=null;
+      (db.termine||[]).forEach(function(t){
+        if(!t.datum) return; if(!erster||t.datum<erster) erster=t.datum;
+        var j=t.datum.slice(0,4), md=t.datum.slice(5,10); if(md>stich) return;
+        if(j===String(y)) cur+=calcNet(t)||0;
+        else if(j===String(py)){ var v=calcNet(t)||0; prev+=v; nPrev++; if(v>0) nPrevG++; }
+      });
+      if(!nPrev||!(prev>0)||!erster||erster.slice(0,10)>py+'-01-31') return null;
+      // Vorjahr muss vollstaendig erfasst sein: mindestens 80 % der Termine mit Gage.
+      // 2025 hatten Januar bis Juli fast keine Gagen (Erfassung ab Herbst 2025), der
+      // Vergleich zeigte +202 %.
+      if(nPrevG/nPrev<0.8) return null;
+      var p=Math.round((cur/prev-1)*100);
+      return { pct:p, txt:(p>0?'+':p<0?'\u2212':'\u00b1')+Math.abs(p)+' % zum Vorjahr' };
+    }catch(e){ return null; }
+  }
   function _avgMonat1230(){
     var j = String(_zahlYear), now = new Date();
     var heute = now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0');
@@ -29834,6 +30057,11 @@ function rZahlungen(){
     if(_wEl){
       if(_w1352.summe>0){ _wEl.style.display='block'; _wEl.textContent='davon Nachvergütung '+fmtEur(_w1352.summe); }
       else _wEl.style.display='none';
+    }
+    var _vjEl=document.getElementById('zahl-vorjahr1358'), _vj=_vorjahr1358();
+    if(_vjEl){
+      if(_vj){ _vjEl.style.display='block'; _vjEl.textContent='Gagen '+_vj.txt+', gleicher Zeitraum'; }
+      else _vjEl.style.display='none';
     }
   }catch(e){}
   if(ofEl) ofEl.textContent=fmtEur(offenAll);
@@ -30153,7 +30381,7 @@ function rZahlungen(){
     var _allZ=all.filter(_jaZeitOk), _sumZ=0; _allZ.forEach(function(t){ _sumZ+=calcNet(t)||0; });
     var _ohneZ=all.length-_allZ.length;
     var _jaRows=[
-      ['Ø Monat', fmtEur(avgMonat), 'Durchschnitt pro Monat', (_zahlYear<_jaHeute.getFullYear()?'ganzes Jahr':'Januar bis heute')],
+      ['Ø Monat', fmtEur(avgMonat), 'Durchschnitt pro Monat', (_zahlYear<_jaHeute.getFullYear()?'ganzes Jahr':'Januar bis heute')+(function(){ var v=_vorjahr1358(); return v?' · '+v.txt:''; })()],
       ['Ø Stunde', _gStd>0?fmtEur(_gageProStd):'&#8212;', 'Pro Stunde verdient', 'Gage geteilt durch Studiostunden'],
       ['Ø Termin', fmtEur(_allZ.length?_sumZ/_allZ.length:0), 'Durchschnitt pro Termin', (_jaMitZeit?('bei Ø '+_fz(_arbStd/_jaMitZeit,1)+' Stunden'):'')+(_ohneZ?' · ohne '+_ohneZ+' Termine ohne Uhrzeit':'')],
       ['Termine', String(_allZ.length), 'Termine mit Gage und Uhrzeit', _ohneZ?(_ohneZ+' weitere ohne gültige Uhrzeit, nicht gezählt'):String(_zahlYear)],
@@ -30162,6 +30390,23 @@ function rZahlungen(){
       ['Wochen', _arbStd>0?_fz(_arbStd/40,1):'&#8212;', 'Arbeitswochen', 'à 40 Stunden, 5-Tage-Woche'],
       ['Vollzeit', _jaPct+' %', 'Anteil an einer Vollzeitstelle', _fz(_arbStd,1).replace(/,0$/,'')+' von '+_fz(_jaVoll,0)+' h · 40-h-Woche, 30 Tage Urlaub, Feiertage Berlin']
     ];
+    // Build 1357 (Tim 18.12.2026): Ø Gage pro Take und Takes pro Stunde. Termine des Jahres bis
+    // heute mit Takes. Ø Take = Take-Gage (Takes x Satz) / Takes, ohne Komm-Gage. Takes pro
+    // Stunde nur aus Terminen mit Takes und gueltiger Uhrzeit.
+    var _tk1357=0, _tkEur1357=0, _tkKomm1357=0, _tkZ1357=0, _tkStd1357=0;
+    (db.termine||[]).forEach(function(t){
+      if(!t.datum||!t.datum.startsWith(String(_zahlYear))||t.datum>_heute1250) return;
+      var n=parseInt(t.takes)||0, r=parseFloat(t.rate)||0; if(n<=0) return;
+      if(r>0){ _tk1357+=n; _tkEur1357+=n*r; _tkKomm1357+=(parseFloat(t.kommgage)||0); }
+      if(_jaZeitOk(t)){
+        var _m=(parseInt(t.uhrzeit_bis.slice(0,2))*60+parseInt(t.uhrzeit_bis.slice(3,5)))-(parseInt(t.uhrzeit.slice(0,2))*60+parseInt(t.uhrzeit.slice(3,5)));
+        if(_m>0){ _tkZ1357+=n; _tkStd1357+=_m/60; }
+      }
+    });
+    _jaRows.push(['Ø Take', _tk1357>0?fmtEur(_tkEur1357/_tk1357):'&#8212;', 'Gage pro Take',
+      _tk1357>0?(_fz(_tk1357,0)+' Takes · mit Komm-Gage '+fmtEur((_tkEur1357+_tkKomm1357)/_tk1357)):'']);
+    _jaRows.push(['Takes / Stunde', _tkStd1357>0?_fz(_tkZ1357/_tkStd1357,1):'&#8212;', 'Takes pro Stunde',
+      _tkStd1357>0?(_fz(_tkZ1357,0)+' Takes in '+_fz(_tkStd1357,1)+' Stunden · nur Termine mit Takes und Uhrzeit'):'']);
     window._ja1252={rows:_jaRows, m:monthTrend.slice(), c:_jaCnt, f:_jaFut, y:_zahlYear, mn:MONTHS_FULL, sel:-1};
     html+='<div style="padding:12px 16px 4px">'
       +'<div style="background:var(--paper2);border:1px solid var(--hair);border-radius:14px;padding:14px">'
