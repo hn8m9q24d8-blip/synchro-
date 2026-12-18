@@ -5673,7 +5673,7 @@ window._BETA_TESTER = (function(){
   // Build 1350: Sendernamen mit Klammerzusatz vereinheitlicht, auch beim Recherche-Knopf.
   // Build 1351: Recherche-Knopf nimmt bekannte Produktionen ohne KI, sonst deutsche Fassung je Staffel; Navy CIS = NCIS.
   // Build 1352: GVL und weitere Einnahmen ohne Termin als eigene Zeile auf Startseite und in Mein Jahr.
-  if(elH) elH.textContent = '1363';
+  if(elH) elH.textContent = '1366';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -13335,8 +13335,13 @@ function icsParse(text){
     // Regel 2: Slash-Regel
     if(!isWork && summary.indexOf('/')>=0 && uhrzeit) isWork=true;
     if(!isWork) continue;
-    // Nur Termine ab Januar 2025 importieren
-    if(datum < '2025-01-01') continue;
+    // Build 1364: Grenze 2025 -> 2023 (fuer alle; im Parallel-Chat als 1355 gebaut, fehlte
+    // in 1356-1363). Tim holt die Termine 2023/2024 fuer die GVL-Nachmeldung aus dem
+    // Kalender. Geprueft an 1363: Termine ohne Abrechnung loesen weder Mahnung noch
+    // Daten-Check-Befund aus; "Noch nicht abgerechnet" (1360) nimmt nur 12 Monate,
+    // Vorjahresvergleich (1358) braucht 80 % Termine mit Gage. Heute/Studio-Liste/
+    // Statistik filtern nach Jahr. Altdaten 2012-2015 (Build 1196) bleiben draussen.
+    if(datum < '2023-01-01') continue;
     var summary=get('SUMMARY');
     var location=get('LOCATION');
     var uid=get('UID');
@@ -27857,7 +27862,7 @@ function rMahnwesen(){
   }
 
   // ── Build 1360 (Tim 18.12.2026): Noch nicht abgerechnet ──
-  // Aufnahmetage der letzten 12 Monate, aelter als 6 Wochen, mit Dispo-Gage, ohne
+  // Aufnahmetage der letzten 12 Monate, aelter als die Studiofrist (1365, mind. 6 Wochen), mit Dispo-Gage, ohne
   // Gutschrift (kein Link in dbv2, keine gutschrift_nr). Bisher nur als Zahl im Reiter
   // Dauer sichtbar; FFS hatte so 35 Tage seit Mai ohne Abrechnung, unbemerkt.
   try{
@@ -27869,7 +27874,8 @@ function rMahnwesen(){
         window._naGruppen1360[g.key] = g;
         var farbe = g.maxTage>90 ? C.rot : g.maxTage>60 ? C.warm : C.grau;
         html += zeile("_mahnGruppeAuf1337('na:"+g.key+"')", farbe, esc(g.name),
-          g.termine.length+' Aufnahmetag'+(g.termine.length===1?'':'e')+' · '+esc(g.titel.slice(0,3).join(', '))+(g.titel.length>3?' …':''),
+          (g.eigen?'Rechnung noch nicht geschrieben · ':'')   // Build 1365: eigene Rechnung, kein Studio im Verzug
+          +g.termine.length+' Aufnahmetag'+(g.termine.length===1?'':'e')+' · '+esc(g.titel.slice(0,3).join(', '))+(g.titel.length>3?' …':''),
           betragHtml(g.summe), g.maxTage+' Tage', i===0);
         if(window._mahnAuf1337['na:'+g.key]){
           g.termine.forEach(function(t){
@@ -27877,6 +27883,7 @@ function rMahnwesen(){
               +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+kurz(t.datum)+' · '+esc(String(t.titel||'').split('(')[0])+'</span>'
               +'<span style="flex:none">'+fmtEur(t._gage1360)+'</span></div>';
           });
+          if(!g.eigen)   // Build 1365: eigene Rechnung -> keine Nachfrage ans Studio
           html += '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
             +'<div onclick="_naMail1360(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:'+C.braun+';background:#fff;cursor:pointer">Nachfrage vorbereiten</div>'
             +'</div>';
@@ -27926,7 +27933,7 @@ function rMahnwesen(){
 
   html += '<div style="font-size:10.5px;color:var(--ink4);padding:14px 6px 24px;line-height:1.45">'
     +'<span style="color:'+C.rot+'">●</span> über 60 Tage, <span style="color:'+C.warm+'">●</span> über 30 Tage. '
-    +'Studios müssen binnen 30 Tagen zahlen (§ 271a BGB). Antippen zeigt die einzelnen Gutschriften.</div>';
+    +'Studios müssen binnen 30 Tagen nach der Gutschrift zahlen (§ 286 Abs. 3 BGB). Antippen zeigt die einzelnen Gutschriften.</div>';
   el.innerHTML = html;
 }
 function _nochNichtAbgerechnet1360(){
@@ -27947,6 +27954,45 @@ function _nochNichtAbgerechnet1360(){
     var m=_studioVonTitel[String(t.titel||'').trim().toLowerCase()]; if(!m) return st;
     return Object.keys(m).sort(function(a,b){ return m[b]-m[a]; })[0];
   };
+  var _key1365 = function(studio){
+    return studio.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').split(/[^a-z0-9]+/)[0] || studio;
+  };
+  // Build 1365 (Tim 18.12.2026): Frist je Studio statt fester 6 Wochen. TNT rechnet im
+  // Schnitt erst nach rund 270 Tagen ab und stand sonst dauerhaft rot in der Liste.
+  // Grundlage: Aufnahmetag bis Belegdatum der verknuepften Gutschriften, gleiche Regel
+  // wie 1359 (Belegdatum gleich Aufnahmetag zaehlt nicht, dort fehlt das echte Datum).
+  // Nur Studio-Gutschriften: eigene Rechnungen (Klasse 3, z. B. mobyDOK) haengen davon
+  // ab, wann Tim schreibt, nicht vom Studio. Median statt Spitzenwert, damit Einzelfaelle
+  // (RC 368 Tage) nichts verschieben. Frist = Median + 4 Wochen, mindestens 6 Wochen.
+  // Unter 5 Gutschriften gilt 6 Wochen (neue Studios, Beta-Nutzerinnen am Anfang).
+  var _dauer1365 = {}, _k3_1365 = {}, _kx1365 = {};
+  var _tById1365 = {}; (db.termine||[]).forEach(function(x){ if(x&&x.id) _tById1365[x.id]=x; });
+  var _abById1365 = {}; (dbv2.abrechnungen||[]).forEach(function(a){ if(a&&a.id) _abById1365[a.id]=a; });
+  (dbv2.abrechnung_termin_links||[]).forEach(function(l){
+    var x = _tById1365[l.termin_id], a = _abById1365[l.abrechnung_id];
+    if(!x || !a || !x.datum || a._ueberholt_durch || !((parseFloat(a.brutto)||0) > 0)) return;
+    var st = _echtesStudio(x); if(!st || /^\s*gvl\b/i.test(st)) return;
+    var k = _key1365(st);
+    if(String(a.klasse) === '3'){ _k3_1365[k] = (_k3_1365[k]||0) + 1; return; }
+    _kx1365[k] = (_kx1365[k]||0) + 1;
+    var ad = String(a.ausstellungs_datum||'').slice(0,10); if(!ad || ad <= x.datum) return;
+    var d = Math.round((new Date(ad) - new Date(String(x.datum).slice(0,10)))/86400000);
+    // Ueber 120 Tage ist kein Abrechnungstempo, sondern ein Nachdruck oder eine Neufassung:
+    // TNT 134/20250801 (Aufnahme Juli 2025) traegt Belegdatum 04.08.2026, 134/20260804 ist die
+    // Neufassung zu Spy x Family 13.11.2025. Mit diesen Werten lag der TNT-Median bei 270 Tagen,
+    // ohne sie bei 35 (Backup 2026-12-17-1817).
+    if(d > 0 && d <= 120) (_dauer1365[k] = _dauer1365[k]||[]).push(d);
+  });
+  var _frist1365 = function(k){
+    var v = (_dauer1365[k]||[]).slice().sort(function(a,b){ return a-b; });
+    if(v.length < 5) return 42;
+    var m = v.length%2 ? v[(v.length-1)/2] : (v[v.length/2-1]+v[v.length/2])/2;
+    // Build 1366 (Tim 18.12.2026): hoechstens 60 Tage. Sonst waechst die Frist eines Studios,
+    // das immer langsamer abrechnet, mit seiner eigenen Statistik. 60 in Anlehnung an
+    // § 271a BGB (Zahlungsziele ueber 60 Tage nur ausnahmsweise wirksam). Betrifft am
+    // Backup 2026-12-17-1817 nur TNT (63 -> 60).
+    return Math.min(60, Math.max(42, Math.round(m) + 28));
+  };
   var G = {}, R = [];
   (db.termine||[]).forEach(function(t){
     if(!t || !t.datum || t.datum < grenzeAlt || t.datum > grenzeNeu) return;
@@ -27954,8 +28000,11 @@ function _nochNichtAbgerechnet1360(){
     var studio = _echtesStudio(t); if(!studio) return;
     var gage = (parseFloat(t.kommgage)||0) + (parseInt(t.takes)||0)*(parseFloat(t.rate)||0);
     if(!(gage > 0)) return;
-    var key = studio.toLowerCase().replace(/ä/g,'ae').replace(/ö/g,'oe').replace(/ü/g,'ue').split(/[^a-z0-9]+/)[0] || studio;
-    if(!G[key]){ G[key] = {key:key, name:studio, termine:[], titel:[], summe:0, maxTage:0}; R.push(key); }
+    var key = _key1365(studio);
+    var frist = _frist1365(key);
+    if(Math.floor((ms - new Date(t.datum).getTime())/86400000) <= frist) return;
+    if(!G[key]){ G[key] = {key:key, name:studio, termine:[], titel:[], summe:0, maxTage:0, frist:frist,
+                           eigen:(_k3_1365[key]||0) > (_kx1365[key]||0)}; R.push(key); }
     var g = G[key]; t._gage1360 = gage;
     if(studio.length < g.name.length) g.name = studio;
     g.termine.push(t); g.summe += gage;
