@@ -5673,7 +5673,7 @@ window._BETA_TESTER = (function(){
   // Build 1350: Sendernamen mit Klammerzusatz vereinheitlicht, auch beim Recherche-Knopf.
   // Build 1351: Recherche-Knopf nimmt bekannte Produktionen ohne KI, sonst deutsche Fassung je Staffel; Navy CIS = NCIS.
   // Build 1352: GVL und weitere Einnahmen ohne Termin als eigene Zeile auf Startseite und in Mein Jahr.
-  if(elH) elH.textContent = '1362';
+  if(elH) elH.textContent = '1363';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -21214,7 +21214,12 @@ function _studioNorm(s){
   // Normalisiert Firmennamen auf Kern-Tokens
   // Entfernt Rechtsformen, generische Branchenbegriffe, Sonderzeichen
   // Stadtnamen bleiben drin (oft Teil des Identitäts-Tokens, z.B. "Studio Hamburg")
-  return (s||'').toLowerCase()
+  // Build 1363 (Tim 18.12.2026): Umlaute falten. Banken schreiben "Datteltater GmbH"
+  // oder "Datteltaeter", die App "DATTELTÄTER"; die Zahlung 07/2026 landete als
+  // BELEG-LUECKE, obwohl die Rechnung da war. ä/ae→a, ö/oe→o, ü/ue→u, ß→ss, beidseitig.
+  s = String(s||'').toLowerCase()
+    .replace(/\u00e4|ae/g,'a').replace(/\u00f6|oe/g,'o').replace(/\u00fc|ue/g,'u').replace(/\u00df/g,'ss');
+  return s
     .replace(/\bgmbh\b|\bag\b|\bkg\b|\bmbh\b|\bohg\b|\bgbr\b|\bco\b|\be\.?k\.?\b/gi,' ')
     .replace(/synchron|filmproduktions?|film|fernseh|sound|studios?|productions?|tonproduktion|produktions?|gesellschaft|media|dienstleistung|\+/gi,' ')
     .replace(/\bund\b|\bfur\b|\bfür\b|\b&\b/gi,' ')
@@ -21230,8 +21235,11 @@ function _studioPasst(terminStudio, gegenpartei){
   if(g.indexOf(n) >= 0 || n.indexOf(g) >= 0) return true;
   // Token-basiert: mind. 1 Token mit >=3 Zeichen muss in beiden vorkommen
   // (Zweizeichen-Tokens wie "co" wären zu generisch)
-  var nT = n.split(' ').filter(function(t){ return t.length >= 3; });
-  var gT = g.split(' ').filter(function(t){ return t.length >= 3; });
+  // Build 1363: Staedtenamen allein reichen nicht (Scheune Muenchen != Neue Tonfilm Muenchen).
+  // "Studio Hamburg" bleibt erkannt, das laeuft ueber den Teilstring-Vergleich oben.
+  var _stadt = /^(berlin|munchen|hamburg|koln|frankfurt|potsdam|babelsberg|dusseldorf|stuttgart|leipzig)$/;
+  var nT = n.split(' ').filter(function(t){ return t.length >= 3 && !_stadt.test(t); });
+  var gT = g.split(' ').filter(function(t){ return t.length >= 3 && !_stadt.test(t); });
   return nT.some(function(t){ return g.indexOf(t) >= 0; }) ||
          gT.some(function(t){ return n.indexOf(t) >= 0; });
 }
