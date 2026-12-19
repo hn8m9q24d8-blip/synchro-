@@ -2119,7 +2119,61 @@ function _releaseDokDataURL(dok, splitSafe){
 }
 
 
+// Build 1371: Titel vergangener Termine bereinigen. Der Kalender-Sync aendert nur
+// kuenftige Termine ohne Daten, vergangene Titel bleiben also stehen.
+// (1) Termine aus der Dispo-Referenz bekommen den Produktionstitel (gvl_titel).
+// (2) Sonst faellt "Studio / " vorne weg, wenn der Teil vor dem "/" das Studio des Termins ist.
+// Von Hand geaenderte Titel bleiben. Der alte Titel steht in _titelKalender1371.
+function _titelNeu1371(t){
+  if(!t || !t.titel) return '';
+  if(t._manualFields && t._manualFields.indexOf('titel')>=0) return '';
+  if(t.gvl_titel && t._dispoRef1368) return t.gvl_titel!==t.titel ? t.gvl_titel : '';
+  var a=_titelAnzeige1370(t);
+  return a!==t.titel ? a : '';
+}
+// Build 1372: Arbeitstitel aus der Dispo-Referenz 2023 durch den echten Serientitel ersetzen.
+var _ARBEITSTITEL1372={'Kingdom':'Hijack','Mechanical':'Silo','Scream: Blackmore (P1)':'Scream VI','Bloom':'The New Look'};
+var _FILME1373={'Scream VI':1};   // Build 1373: Film, Takes als Film-Eintrag (Folge 0)
+function _arbeitstitel1372(){
+  var n=0;
+  (db.termine||[]).forEach(function(t){
+    if(!t || !t._dispoRef1368 || !t.gvl_titel) return;
+    var neu=_ARBEITSTITEL1372[t.gvl_titel]; if(!neu) return;
+    if(t.titel===t.gvl_titel) t.titel=neu;
+    t.gvl_titel=neu; n++;
+    if(_FILME1373[neu] && (!t.gvl_takes_detail || !t.gvl_takes_detail.length) && parseInt(t.takes)>0){ t.gvl_takes_detail=[{folge:0, takes:parseInt(t.takes)}]; t.gvl_staffel=''; }
+  });
+  var g=db.gvl1369;
+  if(g) Object.keys(_ARBEITSTITEL1372).forEach(function(alt){
+    var a=alt.toLowerCase(), b=_ARBEITSTITEL1372[alt].toLowerCase();
+    if(g.lauf && g.lauf[a]!=null && g.lauf[b]==null){ g.lauf[b]=g.lauf[a]; delete g.lauf[a]; }
+    ['status','nfolgen'].forEach(function(f){ var o=g[f]; if(!o) return; Object.keys(o).forEach(function(k){
+      var teile=k.split('|'), i=f==='status'?1:0;
+      if(teile[i]===a){ teile[i]=b; var nk=teile.join('|'); if(o[nk]==null){ o[nk]=o[k]; if(f==='status' && o[nk].t) o[nk].t=_ARBEITSTITEL1372[alt]; } delete o[k]; }
+    }); });
+  });
+  return n;
+}
+function _titelBereinigen1371(){
+  var heute=new Date().toISOString().slice(0,10), n=0;
+  try{ n+=_arbeitstitel1372(); }catch(e){ console.error('[1372]', e); }
+  (db.termine||[]).forEach(function(t){
+    if(!t || !t.datum || t.datum>=heute) return;
+    var neu=_titelNeu1371(t);
+    // Ohne Studio: Kalender schreibt "Studio / Produktion", der vordere Teil wird das Studio.
+    if(!neu && !String(t.studio||'').trim() && !(t._manualFields && t._manualFields.indexOf('titel')>=0)){
+      var i=t.titel.indexOf(' / '), vor=i>0?t.titel.slice(0,i).trim():'', nach=i>0?t.titel.slice(i+3).trim():'';
+      if(vor && nach){ if(t._titelKalender1371==null) t._titelKalender1371=t.titel; t.studio=vor; t._studioAusTitel1371=true; t.titel=nach; n++; return; }
+    }
+    if(!neu) return;
+    if(t._titelKalender1371==null) t._titelKalender1371=t.titel;
+    t.titel=neu; n++;
+  });
+  return n;
+}
+
 var db=load();
+try{ var _n1371=_titelBereinigen1371(); if(_n1371) setTimeout(function(){ try{ save(db); }catch(e){} }, 1500); }catch(e){ console.error('[1371 Titel]', e); }   // speichert kurz nach dem Start, wenn etwas bereinigt wurde
 
 // ═══════════════════════════════════════════════════════════════
 // PHASE 1A — NEUES SCHEMA V2 (parallel zur alten db)
@@ -5678,7 +5732,11 @@ window._BETA_TESTER = (function(){
   // Build 1368: Dispo-Referenz-Import (geprueft aus Fotos) im Belege-Menue, fuellt nur leere Felder.
   // Build 1369: GVL-Ansicht mit ARTSYS-Status, Laufzeit, Kategorie A/B/C und Schnitt je Folge.
   // Build 1370: Dispo-Referenz traegt Sender und geschaetzte Dispo-Gage (Tarif nach Verwertung) in leere Felder.
-  if(elH) elH.textContent = '1370';
+  // Build 1371: vergangene Termine mit sauberem Titel (Produktionstitel bzw. ohne Studio-Praefix).
+  // Build 1372: Arbeitstitel Kingdom = Hijack, Mechanical = Silo.
+  // Build 1373: Scream: Blackmore (P1) = Scream VI (Kino).
+  // Build 1374: Bloom = The New Look (Apple TV+).
+  if(elH) elH.textContent = '1374';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -6093,9 +6151,11 @@ function _k4BruttoDiff1283(t){
 function _titelAnzeige1370(t){
   var x=String(t&&t.titel||''), i=x.indexOf(' / ');
   if(i<1) return x;
-  var vor=x.slice(0,i).trim().toLowerCase().replace(/\s+/g,''), nach=x.slice(i+3).trim();
-  var st=String(t.studio||'').trim().toLowerCase().replace(/\s+/g,'');
-  return (nach && st && vor===st) ? nach : x;
+  var norm=function(z){ return String(z||'').toLowerCase().replace(/[^a-z0-9äöü]/g,''); };
+  var vor=norm(x.slice(0,i)), nach=x.slice(i+3).trim(), st=norm(t.studio);
+  // Build 1371: auch "Interopa" zu Studio "Interopa Film", "Iyuno (MUC)" zu "Iyuno" usw.
+  var passt = vor.length>=2 && st.length>=2 && (vor===st || vor.indexOf(st)>=0 || st.indexOf(vor)>=0);
+  return (nach && passt) ? nach : x;
 }
 function tCard(t){
   var d=fe(t.datum);
@@ -17414,7 +17474,7 @@ function dl1368Zeigen(){
   var h='<div style="padding:14px 16px 10px;border-bottom:1px solid var(--hair)">'
     +'<div style="font-size:17px;font-weight:700;color:var(--ink)">Dispo-Referenz</div>'
     +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+L.length+' Dispos · '+n+' zum Übernehmen</div>'
-    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt. Kalendertitel bleiben. Rückgängig über den Verlauf.</div>'
+    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.</div>'
     +(function(){ var E=window._dl1370; if(!E||!E.liste.length) return ''; var m=E.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length;
         return '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.an?'checked':'')+' onchange="window._dl1370.an=this.checked;dl1368Zeigen()" style="width:18px;height:18px"> Sender und geschätzte Dispo-Gage für '+m+' Termine eintragen</label>'; })()
     +'</div>'
@@ -17460,6 +17520,7 @@ function dl1368Uebernehmen(){
     if(!t.rolle && e.rolle){ t.rolle=e.rolle; geaendert=true; }
     if(_dl1368TitelNeu(t, e.titel)){ t.gvl_titel=e.titel; nTitel++; geaendert=true; }
     if(geaendert){ t._dispoRef1368={foto:e.foto||'', takes:e.takes, am:today()}; n++; }
+    if(t._dispoRef1368 && t.datum && t.datum<today()){ var _tn=_titelNeu1371(t); if(_tn){ if(t._titelKalender1371==null) t._titelKalender1371=t.titel; t.titel=_tn; } }   // Build 1371
   });
   // Build 1370: Sender und geschaetzte Gage (nur leere Felder, nur Termine mit Takes)
   var nS=0, nG=0, tarifId={free:'tv', pay:'tv', stream:'streaming', kino:'kino'};
