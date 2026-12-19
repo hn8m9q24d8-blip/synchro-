@@ -5677,7 +5677,8 @@ window._BETA_TESTER = (function(){
   // Build 1352: GVL und weitere Einnahmen ohne Termin als eigene Zeile auf Startseite und in Mein Jahr.
   // Build 1368: Dispo-Referenz-Import (geprueft aus Fotos) im Belege-Menue, fuellt nur leere Felder.
   // Build 1369: GVL-Ansicht mit ARTSYS-Status, Laufzeit, Kategorie A/B/C und Schnitt je Folge.
-  if(elH) elH.textContent = '1369';
+  // Build 1370: Dispo-Referenz traegt Sender und geschaetzte Dispo-Gage (Tarif nach Verwertung) in leere Felder.
+  if(elH) elH.textContent = '1370';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -6087,6 +6088,15 @@ function _k4BruttoDiff1283(t){
   return {dispo: disp, abger: abr, diff: (disp > 0 && abr > 0) ? Math.round((abr - disp)*100)/100 : 0};
 }
 
+// Build 1370: Anzeige ohne Studio-Praefix ("Interopa / Gangs of Oslo" -> "Gangs of Oslo"),
+// nur wenn der Teil vor dem "/" das Studio des Termins ist. Daten bleiben unveraendert.
+function _titelAnzeige1370(t){
+  var x=String(t&&t.titel||''), i=x.indexOf(' / ');
+  if(i<1) return x;
+  var vor=x.slice(0,i).trim().toLowerCase().replace(/\s+/g,''), nach=x.slice(i+3).trim();
+  var st=String(t.studio||'').trim().toLowerCase().replace(/\s+/g,'');
+  return (nach && st && vor===st) ? nach : x;
+}
 function tCard(t){
   var d=fe(t.datum);
   var dayNames=['So','Mo','Di','Mi','Do','Fr','Sa'];
@@ -6244,7 +6254,7 @@ function tCard(t){
     +(isMultiSelected?'<div style="position:absolute;top:8px;right:8px;width:26px;height:26px;background:var(--ink);border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--paper);font-size:15px;font-weight:600;z-index:10">✓</div>':'')
     +'<div class="t-date"><div class="t-day-num">'+dayNum+'</div><div class="t-day-name">'+dn+'</div>'+(t._showMonth?'<div style="font-size:9px;font-weight:700;color:#888;margin-top:1px">'+monthShort+'</div><div style="font-size:9px;color:#aaa;line-height:1">'+( d?d.getFullYear():'' )+'</div>':'')+'</div>'
     +'<div class="t-body">'
-    +'<div class="t-title">'+esc(t.titel)+'</div>'
+    +'<div class="t-title">'+esc(_titelAnzeige1370(t))+'</div>'
     +(t.studio?'<div class="t-studio">'+esc(t.studio)+'</div>':'')
     +'<div class="t-chips">'
     // Build 1294: Endzeit zeigen (450 von 455 Terminen haben uhrzeit_bis). Bei Spanne ohne "Uhr",
@@ -17376,6 +17386,17 @@ function dl1368Lesen(text){
     else{ x.waehlbar=true; x.an=!!e.vorwahl; x.status=e.hinweis ? e.hinweis : 'bereit'; x.farbe=e.hinweis?'var(--warm)':'var(--accent)'; }
     return x;
   });
+  // Build 1370: Sender und geschaetzte Gage (Datei-Version 2, Feld sender)
+  window._dl1370={an:true, liste:[]};
+  var S=j.sender||{}, gesehen={};
+  window._dl1368.forEach(function(x){
+    var e=x.e, t=x.t, s=S[e.titel];
+    if(!t || !s || e.gvl===false || e.takes==null || gesehen[t.id]) return;
+    if(x.status==='kein passender Termin') return;
+    var brauchtSender=!t.sender, brauchtGage=!(parseFloat(t.rate)>0) && !(parseFloat(t.kommgage)>0);
+    if(!brauchtSender && !brauchtGage) return;
+    gesehen[t.id]=1; window._dl1370.liste.push({x:x, s:s});
+  });
   dl1368Zeigen();
 }
 function dl1368Zeigen(){
@@ -17387,12 +17408,16 @@ function dl1368Zeigen(){
     document.body.appendChild(el);
   }
   var n=L.filter(function(x){ return x.an; }).length;
+  var nE=(window._dl1370&&window._dl1370.an)?window._dl1370.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length:0;
   var rang=function(x){ return x.abweichung?0 : (x.waehlbar&&!x.an)?1 : x.an?2 : 3; };
   var sort=L.slice().sort(function(a,b){ return rang(a)-rang(b) || String(a.e.datum||'').localeCompare(String(b.e.datum||'')); });
   var h='<div style="padding:14px 16px 10px;border-bottom:1px solid var(--hair)">'
     +'<div style="font-size:17px;font-weight:700;color:var(--ink)">Dispo-Referenz</div>'
     +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+L.length+' Dispos · '+n+' zum Übernehmen</div>'
-    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt. Kalendertitel bleiben. Rückgängig über den Verlauf.</div></div>'
+    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt. Kalendertitel bleiben. Rückgängig über den Verlauf.</div>'
+    +(function(){ var E=window._dl1370; if(!E||!E.liste.length) return ''; var m=E.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length;
+        return '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.an?'checked':'')+' onchange="window._dl1370.an=this.checked;dl1368Zeigen()" style="width:18px;height:18px"> Sender und geschätzte Dispo-Gage für '+m+' Termine eintragen</label>'; })()
+    +'</div>'
     +'<div style="flex:1;overflow:auto;padding:8px 12px">';
   sort.forEach(function(x){
     var i=L.indexOf(x), e=x.e, t=x.t;
@@ -17414,14 +17439,15 @@ function dl1368Zeigen(){
   });
   h+='</div><div style="display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--hair)">'
     +'<div onclick="dl1368Schliessen()" style="flex:1;text-align:center;padding:13px;border:1px solid var(--hair);border-radius:12px;font-weight:600;color:var(--ink);cursor:pointer">Schließen</div>'
-    +'<div onclick="dl1368Uebernehmen()" style="flex:2;text-align:center;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;'+(n?'background:var(--accent);color:#fff':'background:var(--hair);color:var(--ink4);pointer-events:none')+'">'+n+' übernehmen</div></div>';
+    +'<div onclick="dl1368Uebernehmen()" style="flex:2;text-align:center;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;'+((n||nE)?'background:var(--accent);color:#fff':'background:var(--hair);color:var(--ink4);pointer-events:none')+'">'+(n?n+' übernehmen':nE?nE+' ergänzen':'0 übernehmen')+'</div></div>';
   el.innerHTML=h;
   el.style.display='flex';
 }
 function dl1368Schliessen(){ var el=document.getElementById('dl1368-sheet'); if(el) el.style.display='none'; }
 function dl1368Uebernehmen(){
   var L=(window._dl1368||[]).filter(function(x){ return x.an && x.t && x.e.takes!=null; });
-  if(!L.length) return;
+  var E=(window._dl1370&&window._dl1370.an)?window._dl1370.liste:[];
+  if(!L.length && !E.length) return;
   pushSnapshotVorAktion();
   var n=0, nTitel=0;
   L.forEach(function(x){
@@ -17435,9 +17461,21 @@ function dl1368Uebernehmen(){
     if(_dl1368TitelNeu(t, e.titel)){ t.gvl_titel=e.titel; nTitel++; geaendert=true; }
     if(geaendert){ t._dispoRef1368={foto:e.foto||'', takes:e.takes, am:today()}; n++; }
   });
+  // Build 1370: Sender und geschaetzte Gage (nur leere Felder, nur Termine mit Takes)
+  var nS=0, nG=0, tarifId={free:'tv', pay:'tv', stream:'streaming', kino:'kino'};
+  E.forEach(function(z){
+    var t=z.x.t, s=z.s;
+    if(!t || !(t._dispoRef1368 || z.x.an)) return;
+    if(!t.sender && s.s){ t.sender=s.s; t.sender_quelle='Recherche (Dispo-Referenz 2023'+(s.q==='v'?', vermutet':'')+')'; nS++; }
+    var tk=parseInt(t.takes)||0;
+    if(tk>0 && !(parseFloat(t.rate)>0) && !(parseFloat(t.kommgage)>0) && tarifId[s.art]){
+      var tf=(_tarife()||[]).filter(function(x){ return x.id===tarifId[s.art]; })[0];
+      if(tf){ t.kommgage=tf.kommgage; t.rate=tf.rate; t._gageSchaetzung1370={art:s.art, tarif:tf.id, am:today()}; nG++; }
+    }
+  });
   save(db);
-  logAction('dispo_referenz', 'Dispo-Referenz: '+n+' Termin'+(n===1?'':'e')+' ergänzt'+(nTitel?', '+nTitel+' Titel':''), {anzahl:n});
-  showToast('✓ '+n+' Termin'+(n===1?'':'e')+' ergänzt');
+  logAction('dispo_referenz', 'Dispo-Referenz: '+n+' Termin'+(n===1?'':'e')+' ergänzt'+(nTitel?', '+nTitel+' Titel':'')+(nS?', '+nS+' Sender':'')+(nG?', '+nG+' Gagen geschätzt':''), {anzahl:n});
+  showToast('✓ '+n+' Termine'+(nS||nG?', '+nS+' Sender, '+nG+' Gagen':'')+' ergänzt');
   window._dl1368=null;
   dl1368Schliessen();
   try{ if(typeof rDokumente==='function') rDokumente(); }catch(x){}
