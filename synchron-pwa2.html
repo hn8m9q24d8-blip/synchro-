@@ -985,6 +985,7 @@ select.sheet-input{padding-right:28px}
   <div style="display:flex;gap:8px;padding:0 12px 10px;flex-shrink:0;background:var(--cream);align-items:center;position:relative">
     <input id="dok-upload-input" type="file" accept="image/*,application/pdf" multiple style="display:none" onchange="dokGotFiles(this)">
     <input id="dl1332-input" type="file" accept=".txt,text/plain" style="display:none" onchange="dl1332Datei(this)">   <!-- Build 1332 -->
+    <input id="dl1368-input" type="file" accept=".json,application/json" style="display:none" onchange="dl1368Datei(this)">   <!-- Build 1368 -->
     <input id="dok-folder-input" type="file" accept="image/*,application/pdf" multiple webkitdirectory style="display:none" onchange="dokGotFilesFolder(this)">
     <!-- Build 1280 (Tim, 14.10.2026): Drei Punkte links ohne Kasten, Schale rechts -->
     <div onclick="dokMenuToggle(event)" title="Mehr" style="width:34px;height:44px;display:flex;align-items:center;justify-content:flex-start;cursor:pointer;color:var(--ink);font-size:22px;touch-action:manipulation">&#8943;</div>
@@ -992,6 +993,7 @@ select.sheet-input{padding-right:28px}
     <div id="dok-menu" style="display:none;position:absolute;top:50px;left:12px;z-index:60;background:var(--card);border:1px solid var(--hair);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.13);padding:6px;min-width:190px">
       <div onclick="document.getElementById('dok-upload-input').click();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--ink)">Dateien</div>
       <div onclick="document.getElementById('dl1332-input').click();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--ink)">Dispo-Texte (Kurzbefehl)</div>
+      <div onclick="document.getElementById('dl1368-input').click();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--ink)">Dispo-Referenz (Datei)</div>
       <div onclick="dokDeleteAll();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--red)">Pipeline leeren</div>
       <div onclick="importedFilesReset();dokMenuClose()" style="display:flex;align-items:center;gap:10px;padding:11px 12px;font-size:13.5px;cursor:pointer;border-radius:9px;touch-action:manipulation;color:var(--red)">Zurücksetzen</div>
     </div>
@@ -5673,7 +5675,8 @@ window._BETA_TESTER = (function(){
   // Build 1350: Sendernamen mit Klammerzusatz vereinheitlicht, auch beim Recherche-Knopf.
   // Build 1351: Recherche-Knopf nimmt bekannte Produktionen ohne KI, sonst deutsche Fassung je Staffel; Navy CIS = NCIS.
   // Build 1352: GVL und weitere Einnahmen ohne Termin als eigene Zeile auf Startseite und in Mein Jahr.
-  if(elH) elH.textContent = '1366';
+  // Build 1368: Dispo-Referenz-Import (geprueft aus Fotos) im Belege-Menue, fuellt nur leere Felder.
+  if(elH) elH.textContent = '1368';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -12985,7 +12988,7 @@ function gvlBuildData(year){
     if(hatDispoDok) return;
     var takes=parseInt(t.gvl_takes||t.takes)||0;
     if(!takes) return;
-    var key=(t.titel||t.studio||'Unbekannt').trim().toLowerCase();
+    var key=(t.gvl_titel||t.titel||t.studio||'Unbekannt').trim().toLowerCase();   // Build 1368: gvl_titel aus Dispo-Referenz
     if(!prods[key]) prods[key]={
       titel:key, studio:t.studio||'', rolle:t.rolle||'',
       staffeln:{}, takes_gesamt:0, termine_count:0, dokCount:0,
@@ -16557,7 +16560,10 @@ function dlRe(s){ return String(s).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'); }
 function dlZeilen(text){
   return String(text||'').replace(/\r/g,'').split('\n')
     .map(function(l){ return l.replace(/[–—]/g,'-').replace(/\s+/g,' ').trim(); })
-    .filter(function(l){ return l.length>0; });
+    .filter(function(l){ return l.length>0; })
+    // Build 1367: Uhrzeit von der Texterkennung zerrissen ("09: 00", "09:" + "00") -> "09:00"
+    .map(function(l){ return l.replace(/(^|[^\d])(\d{1,2}):\s+(\d{2})(?!\d)/g,'$1$2:$3'); })
+    .reduce(function(o,l){ var v=o[o.length-1]; if(v && /^\d{1,2}:$/.test(v) && /^\d{2}$/.test(l)) o[o.length-1]=v+l; else o.push(l); return o; },[]);
 }
 function dlHhmm(h, m){
   h=parseInt(h,10); m=parseInt(m,10);
@@ -16630,6 +16636,12 @@ function dlZeileLesen(L, a, r){
   if(m){
     // TNT-Art: "10:15 Uhr 12:45 Uhr Tim Knauer" -> Zeiten stehen vor dem Namen, Takes gibt es auf dem Blatt nicht
     r.von=dlHhmm(m[1],m[2]); r.bis=dlHhmm(m[3],m[4]); r.folgen=[];
+    // Build 1367: LeavesDispo mit Spalte PROJEKTE / TAKES: Rolle, Projekt, dann "226:60".
+    // Nur bis zur naechsten Zeile mit Uhrzeit oder PAUSE, sonst gehoeren die Codes jemand anderem.
+    for(var tz=a+1; tz<Math.min(L.length,a+6); tz++){
+      if(/\d{1,2}[:.]\d{2}\s*Uhr|pause/i.test(L[tz])) break;
+      if(dlIstCodeZeile(L[tz])) r.folgen=r.folgen.concat(dlCodes(L[tz]));
+    }
     return r;
   }
   var vz0=L[a-1]||'', vr0=vz0.match(DL_RANGE);
@@ -16673,7 +16685,7 @@ function dlZeileLesen(L, a, r){
     if(/^\+\d+$/.test(l)){ r.hinweise.push('Zusatz '+l); continue; }
     if(/^(HF|VO|Vo|OV|-|~|m|N)$/i.test(l)){ token.push({liste:l, z:z, codesVor:codes.length}); continue; }   // EPS-Kuerzel oder leer
     if((token.length || codes.length) && dlNameZeile(l)) break;  // naechste Person
-    if((r.von || token.length) && DL_LABEL.test(l)) break;     // Fusszeile/Kopfzeile (Drehzeit, Start, End ...)
+    if((r.von || token.length) && DL_LABEL.test(l) && !(/^(von|bis)$/i.test(l) && !token.length)) break;     // Fusszeile/Kopfzeile (Drehzeit, Start, End ...); Build 1367: Spaltenkopf "von"/"bis" zwischen den Zeiten (Iyuno) bricht nicht ab
     if(r.von && r.bis && token.length>=2) break;
   }
   // Takes bestimmen: bei zwei Werten nach der Zeit ist der erste die Folge (EPS), der zweite die Takes
@@ -16706,13 +16718,14 @@ function dlZeileLesen(L, a, r){
   return r;
 }
 
-function dlSpaltenLesen(L, a, r){
+function dlSpaltenLesen(L, a, r, blk){
   // Spalten-Layout (Arena, EUREF, Transperfect ...): Namen als Block, Zeiten als Liste
   var s=a, e=a;
-  var locker=function(l){ return dlNameZeile(l) || (!/\d|:|@|,|\|/.test(l) && !DL_LABEL.test(l) && /^[A-ZÄÖÜ][a-zäöüß]/.test(l) && l.split(' ').length>=2 && l.split(' ').length<=4); };
+  var locker=function(l){ return dlNameZeile(l) || (!/\d|:|@|,|\||\//.test(l) && !DL_LABEL.test(l) && /^[A-ZÄÖÜ][a-zäöüß]/.test(l) && l.split(' ').length>=2 && l.split(' ').length<=4); };
   while(s>0 && locker(L[s-1])) s--;
   while(e<L.length-1 && locker(L[e+1])) e++;
   var k=a-s, n=e-s+1;
+  if(blk){ k=blk.k; n=blk.n; s=blk.s; e=blk.e; }   // Build 1367: Rolle/Name abwechselnd (Arena), nur Namen gezaehlt
   r.spalte={k:k, n:n};
   // Rollen-Block direkt davor (gleiche Laenge), ohne Etiketten
   var rs=s-n;
@@ -16721,9 +16734,21 @@ function dlSpaltenLesen(L, a, r){
     if(rb.every(function(x){ return !/\d/.test(x) && !DL_LABEL.test(x) && x.length<35; })) r.rolle=rb[k];
   }
   // Zeitbereiche nach dem Block, ohne Kopfzeilen (Drehzeit, Pause ...)
-  var ranges=[];
+  var ranges=[], kopfWert={};
+  // Build 1367: Arena druckt "Drehzeit: / Pause: / Atelier: / Takes:" als Block, die Werte folgen darunter
+  for(var kb=e+1; kb<L.length; kb++){
+    if(!/^(drehzeit|pause\d*|atelier|takes?)\s*:\s*$/i.test(L[kb])) continue;
+    var ke=kb; while(ke+1<L.length && /^[A-Za-zÄÖÜäöü ]+\s*:\s*$/.test(L[ke+1])) ke++;
+    for(var kv=ke+1; kv<=ke+1+(ke-kb) && kv<L.length; kv++){
+      if(/^von\s*-\s*bis$|^take\(?s\)?/i.test(L[kv])) break;
+      if(DL_RANGE.test(L[kv])) kopfWert[kv]=true;
+      if(/^\d{1,4}$/.test(L[kv])) break;
+    }
+    kb=ke;
+  }
   for(var i=e+1;i<L.length;i++){
     var l=L[i];
+    if(kopfWert[i]) continue;
     if(/^(drehzeit|pause|zeit:)/i.test(l)) continue;
     var rg=l.match(DL_RANGE);
     if(rg && dlHhmm(rg[1],rg[2]) && dlHhmm(rg[3],rg[4])){
@@ -16731,8 +16756,30 @@ function dlSpaltenLesen(L, a, r){
       var nz=nach.match(/^(\d{1,3})\b/);
       var tk=nz?parseInt(nz[1],10):null;
       if(tk==null){ var nx=dlZahl(L[i+1]||''); if(nx!=null) tk=nx; }
-      ranges.push({von:dlHhmm(rg[1],rg[2]), bis:dlHhmm(rg[3],rg[4]), takes:tk});
+      ranges.push({von:dlHhmm(rg[1],rg[2]), bis:dlHhmm(rg[3],rg[4]), takes:tk, i:(nz?null:i)});
     }
+  }
+  if(ranges.length>n && n>0){
+    // Build 1367: Drehzeit (umfasst alle anderen) und Pause (fuellt genau eine Luecke) aussortieren
+    var mn=function(x){ return +x.slice(0,2)*60 + +x.slice(3); };
+    var ohne=ranges.filter(function(x){
+      var rest=ranges.filter(function(y){ return y!==x; });
+      var alles=rest.every(function(y){ return mn(y.von)>=mn(x.von) && mn(y.bis)<=mn(x.bis); });
+      return !(alles && rest.length>=2);
+    });
+    ohne=ohne.filter(function(x){
+      var rest=ohne.filter(function(y){ return y!==x; });
+      var luecke=rest.some(function(y){ return y.bis===x.von; }) && rest.some(function(y){ return y.von===x.bis; })
+                 && !rest.some(function(y){ return mn(y.von)<mn(x.bis) && mn(y.bis)>mn(x.von); });
+      return !(luecke && x.takes==null);
+    });
+    if(ohne.length===n){ ranges=ohne; r.hinweise.push('Drehzeit/Pause aussortiert'); }
+  }
+  if(ranges.length===n && n>0 && !ranges.every(function(x){ return x.takes!=null; }) && ranges[n-1].i!=null){
+    // Build 1367: Arena setzt die Takes als eigene Zahlenreihe unter die Zeiten
+    var zr=[];
+    for(var zi=ranges[n-1].i+1; zi<L.length && /^\d{1,3}$/.test(L[zi]); zi++) zr.push(parseInt(L[zi],10));
+    if(zr.length===n && ranges.every(function(x){ return x.takes==null; })) ranges.forEach(function(x,xi){ x.takes=zr[xi]; });
   }
   if(ranges.length===n){ r.von=ranges[k].von; r.bis=ranges[k].bis;
     if(ranges.every(function(x){ return x.takes!=null; })) r.takes=ranges[k].takes; }
@@ -16745,6 +16792,19 @@ function dlSpaltenLesen(L, a, r){
       // Fortsetzungszeile (endet vorherige Zeile mit Komma) gehoert zur selben Gruppe
       if(gruppen.length && /,\s*$/.test(L[j-1])) gruppen[gruppen.length-1]=gruppen[gruppen.length-1].concat(c);
       else gruppen.push(c);
+    }
+  }
+  if(!gruppen.length){
+    // Build 1367: Arena "Take(s) Take(s) pro Episode": je Sprecher eine Zeile "2012:67, 2013:84"
+    for(var pe=0; pe<L.length; pe++){
+      if(!/pro\s+episode/i.test(L[pe])) continue;
+      for(var pj=Math.max(pe,e)+1; pj<L.length; pj++){
+        if(!dlIstCodeZeile(L[pj])) continue;
+        var pc=dlCodes(L[pj]);
+        if(gruppen.length && /,\s*$/.test(L[pj-1]) && dlIstCodeZeile(L[pj-1])) gruppen[gruppen.length-1]=gruppen[gruppen.length-1].concat(pc);
+        else gruppen.push(pc);
+      }
+      break;
     }
   }
   if(gruppen.length===n) r.folgen=gruppen[k];
@@ -16760,7 +16820,7 @@ function dlSpaltenLesen(L, a, r){
   }
   if(r.takes==null){
     for(var q=e+1;q<L.length;q++){
-      if(/^take\(?s\)?$/i.test(L[q])){
+      if(/^take\(?s\)?(\s+take\(?s\)?\s+pro\s+episode)?$/i.test(L[q])){
         var liste=[];
         for(var w=q+1; w<L.length && liste.length<n+2; w++){
           if(/^\d{1,3}$/.test(L[w])) liste.push(parseInt(L[w],10));
@@ -16820,6 +16880,17 @@ function dlKopf(L, r){
       if(!best || p>best.p) best={p:p, d:yy+'-'+(mm<10?'0':'')+mm+'-'+(dd<10?'0':'')+dd};
     }
   });
+  // Build 1367: Studio Hamburg druckt "Mi.25.10" ohne Jahr, das Jahr steht nur beim Druckdatum
+  if(!best || best.p<0){
+    L.forEach(function(l){
+      var w=l.match(/(?:^|[^a-z])(mo|di|mi|do|fr|sa|so)\.?\s*,?\s*(\d{1,2})\.(\d{1,2})\.?(?![\d.])/i);
+      if(!w) return;
+      var yj=(t.match(/20\d{2}/)||[])[0]; if(!yj) return;
+      var dd=+w[2], mm=+w[3]; if(dd<1||dd>31||mm<1||mm>12) return;
+      var kand={p:3, d:yj+'-'+(mm<10?'0':'')+mm+'-'+(dd<10?'0':'')+dd};
+      if(!best || best.p<3){ best=kand; r.hinweise.push('Datum ohne Jahr, Jahr vom Druckdatum'); }
+    });
+  }
   if(best) r.datum=best.d;
   for(var gi=0; gi<L.length; gi++){
     var g1=L[gi].match(/^(?:tot\.?\s*)?take\(?s\)?\s*:\s*(\d{2,4})$/i);
@@ -16877,9 +16948,39 @@ function dlLesen(text, opts){
     var r1=DL_RANGE.test(L[a+1]||''), r2=L.slice(a+2,a+5).some(function(x){ return DL_RANGE.test(x); });
     var spalten=!/Uhr/.test(L[a]) && (dlNameZeile(nachbar) || (dlNameZeile(L[a-1]||'') && (dlNameZeile(L[a-2]||'') || (r1 && r2))));
     var rr={rolle:null, von:null, bis:null, takes:null, folgen:[], hinweise:[], vornameZeileDavor:A[x].vornameZeileDavor, ankerWort:A[x].wort, vorname:A[x].vor};
-    if(spalten){ rr.layout='spalten'; dlSpaltenLesen(L, a, rr); }
+    var blk=null;
+    if(!spalten && !/Uhr/.test(L[a])){
+      // Build 1367: Arena "Rolle | Sprecher/in" und darunter Rolle, Name, Rolle, Name ...
+      for(var hs=a-1; hs>=0 && hs>a-30; hs--){
+        if(/^sprecher\s*\/?\s*in$/i.test(L[hs])){
+          var bs=hs+1, be=bs; while(be<L.length && !/\d|:/.test(L[be]) && !DL_LABEL.test(L[be])) be++;
+          var nm=[]; for(var bi=bs; bi<be; bi++) if(dlNameZeile(L[bi])) nm.push(bi);
+          if(nm.length>=2 && nm.indexOf(a)>=0 && be-bs>nm.length) blk={k:nm.indexOf(a), n:nm.length, s:bs, e:be-1};
+          break;
+        }
+        if(DL_RANGE.test(L[hs])) break;
+      }
+    }
+    if(spalten || blk){ rr.layout='spalten'; dlSpaltenLesen(L, a, rr, blk); }
     else { rr.layout='zeile'; dlZeileLesen(L, a, rr); }
     reihen.push(rr);
+  }
+  // Build 1367: RC/Hermes "16:25 - 16:45 Uhr JADE" je Zeile, die Takes als Liste "43 Takes" darunter
+  var rcZ=[]; L.forEach(function(l,i){ if(/^\d{1,2}[:.]\d{2}\s*-\s*\d{1,2}[:.]\d{2}\s*Uhr\s+\S/.test(l)) rcZ.push(i); });
+  if(rcZ.length>=2 && reihen.length===1 && reihen[0].takes==null){
+    var tl=[], ti0=-1;
+    for(var ri=rcZ[rcZ.length-1]+1; ri<L.length; ri++){
+      var tm=L[ri].match(/^(\d{1,3})\s*Takes?$/i);
+      if(tm){ tl.push(parseInt(tm[1],10)); ti0=ri; } else if(tl.length) break;
+    }
+    var aa=A[0].i, block=rcZ.every(function(z,zi){ return !zi || z===rcZ[zi-1]+1; });   // Zeiten als Block, Namen darunter
+    var rk=block?-1:rcZ.indexOf(aa-1);
+    if(rk<0 && aa>rcZ[rcZ.length-1]){ var nb=aa; while(nb>0 && dlNameZeile(L[nb-1])) nb--; if(nb===rcZ[rcZ.length-1]+1) rk=aa-nb; }
+    if(rk>=0 && tl.length===rcZ.length){
+      reihen[0].takes=tl[rk];
+      var rm=L[rcZ[rk]].match(DL_RANGE); if(rm){ reihen[0].von=dlHhmm(rm[1],rm[2]); reihen[0].bis=dlHhmm(rm[3],rm[4]); }
+      reihen[0].hinweise.push('RC-Takesliste');
+    }
   }
   var mitZeit=reihen.filter(function(q){ return q.von; });
   var best=mitZeit[0]||reihen[0];
@@ -16912,6 +17013,8 @@ function dlLesen(text, opts){
   }
   if(r.von && r.bis && r.bis<=r.von){ r.hinweise.push('Ende vor Beginn'); r.bis=null; }
   if(r.takes!=null && r.gesamtTakes!=null && r.takes>r.gesamtTakes){ r.hinweise.push('Takes groesser als Tagessumme'); r.takes=null; }
+  if(r.takes===0){ r.takes=null; r.hinweise.push('Takes 0 verworfen'); }                       // Build 1367: "00" aus einer Uhrzeit
+  if(r.takes!=null && r.takes>400){ r.hinweise.push('Takes '+r.takes+' unplausibel'); r.takes=null; }
   return r;
 }
 
@@ -16936,7 +17039,42 @@ function _dl1332Abschnitte(text){
   return out;
 }
 function _dl1332Basis(n){ return String(n||'').replace(/\.(jpe?g|heic|png|pdf)$/i,'').trim(); }
-function _dl1332Termin(name, r){
+// Build 1367: Studio-Namen, wie sie im Kalender stehen, und wie auf der Dispo
+var DL_STUDIO_ALIAS=[['arena','arena'],['iyuno','iyuno|sdi|navision|euref'],['sdi','iyuno|sdi|navision'],['euref','iyuno|navision|euref'],['cks','eva studios|christa kistner|kistner'],
+  ['eva','eva studios|christa kistner'],['ds','deutsche synchron'],['transperfect','transperfect|scheune'],['scheune','scheune|transperfect'],
+  ['hermes','hermes|rc production|atelierdisposition'],['rc','hermes|rc production'],['interopa','interopa'],['ffs','\\bffs\\b|fernseh'],
+  ['think','think global'],['thinkg','think global'],['antares','antares|rekorder'],['tnt','tnt media|leavesdispo'],['taunus','taunus'],
+  ['splendid','splendid'],['oxygen','oxygen'],['eurosync','eurosync'],['studio hamburg','studio hamburg'],['cinephon','cinephon|mixwerk']];
+var DL_TITEL_LEER=/^(casting|retake|retakes|trailer|fest|takes|atelier|studio|synchron|gmbh|film|serie|staffel|reste|neue|special)$/;
+function _dl1332TitelPunkte(t, text){
+  // Woerter aus Kalendertitel und Studio, die auf der Dispo vorkommen
+  var low=text.toLowerCase(), p=0;
+  var roh=String(t.titel||''), teile=roh.split('/'), titel=(teile.length>1?teile.slice(1).join(' '):roh).toLowerCase();
+  titel.split(/[^a-zäöüß0-9]+/).forEach(function(w){
+    if(w.length<4 || DL_TITEL_LEER.test(w) || low.indexOf(w)<0) return;
+    if(_dl1332Gruppen(w, 1).length || /^(euref|fuchston|rekorder|mixwerk|hzd)$/.test(w)) return;   // Studio- oder Ortsname, kein Titel
+    p+=2;
+  });
+  var st=(String(t.studio||'')+' '+(teile.length>1?teile[0]:'')).toLowerCase();
+  for(var i=0;i<DL_STUDIO_ALIAS.length;i++){
+    if(new RegExp('(^|[^a-z])'+DL_STUDIO_ALIAS[i][0]+'([^a-z]|$)').test(st) && new RegExp(DL_STUDIO_ALIAS[i][1]).test(low)){ p+=1; break; }
+  }
+  return p;
+}
+// Build 1367: Studio-Gruppen fuer die Gegenprobe Dispo <-> Kalender. [Kalender-Muster, Dispo-Muster]
+var DL_STUDIO_GRUPPE=[['arena','\\barena\\b','arena synchron|\\barena\\b'],['iyuno','iyuno|\\bsdi\\b','iyuno|navision|deber\\d|\\bpnr\\b|euref'],
+  ['eva','\\bcks\\b|\\beva\\b','eva studios|christa kistner|kistner'],['ds','^ds\\b|\\bds /|deutsche synchron','deutsche synchron'],
+  ['scheune','transperfect|scheune','scheune|transperfect'],['hermes','hermes|^rc\\b','hermes synchron|rc production|atelierdisposition'],
+  ['interopa','interopa','interopa'],['ffs','\\bffs\\b','\\bffs\\b|fernseh synchron|fernseh / synchron'],['think','think','think global'],
+  ['antares','antares','antares'],['tnt','\\btnt\\b','tnt media|leavesdispo'],['taunus','taunus','taunus'],['splendid','splendid','splendid'],
+  ['oxygen','oxygen','oxygen'],['eurosync','eurosync','eurosync'],['hamburg','studio hamburg','studio hamburg|pr\\.?\\s*nr\\.?\\s*:?\\s*5\\d{4}|projektnummer|\\bst\\.? hh\\b'],['vsi','\\bvsi\\b','\\bvsi\\b'],
+  ['sas','\\bsas\\b|level 45','art of dubbing|level 45']];
+function _dl1332Gruppen(s, spalte){
+  s=String(s||'').toLowerCase(); var g=[];
+  DL_STUDIO_GRUPPE.forEach(function(x){ if(new RegExp(x[spalte]).test(s)) g.push(x[0]); });
+  return g;
+}
+function _dl1332Termin(name, r, text){
   var T=db.termine||[], b=_dl1332Basis(name);
   var t=T.find(function(x){ return x._dispoDateiname && _dl1332Basis(x._dispoDateiname)===b; });
   if(t) return {t:t, via:'Dateiname'};
@@ -16945,10 +17083,25 @@ function _dl1332Termin(name, r){
   if(!d && fm) d=fm[1]+'-'+fm[2]+'-'+fm[3];
   if(!d) return {t:null, grund:'kein Datum'};
   var K=T.filter(function(x){ return x.datum===d; });
+  var dg=text ? _dl1332Gruppen(text, 2) : [];
+  if(dg.length && K.length){
+    // Build 1367: Termine eines anderen Studios kommen nicht in Frage (Dispo-Datum falsch gelesen, Termin fehlt im Kalender)
+    // Ausnahme: Titel passt (Kalender nennt manchmal den Ort statt der Firma, z. B. TaunusFilm bei Studio Hamburg)
+    var KS=K.filter(function(x){ var tg=_dl1332Gruppen((x.studio||'')+' '+String(x.titel||'').split('/')[0], 1); return !tg.length || tg.some(function(g){ return dg.indexOf(g)>=0; }) || _dl1332TitelPunkte(x, text)>=2; });
+    if(!KS.length) return {t:null, grund:'kein Termin von '+dg.join('/')+' am '+d};
+    K=KS;
+  }
+  if(K.length>1 && text){
+    // Build 1367: Titel/Studio aus dem Kalender auf der Dispo suchen (vor der Uhrzeit: Kalender und Dispo weichen oft eine Stunde ab)
+    var pk=K.map(function(x){ return _dl1332TitelPunkte(x, text); }), mx=Math.max.apply(null, pk);
+    var KT=K.filter(function(x,i){ return pk[i]===mx; });
+    if(mx>=2 && KT.length===1) return {t:KT[0], via:'Titel'};
+    if(mx>=1 && KT.length<K.length) K=KT;
+  }
   if(K.length>1 && r.von){
     var vm=function(s){ var m=String(s||'').match(/(\d{1,2}):(\d{2})/); return m?(+m[1])*60+(+m[2]):null; };
     var v=vm(r.von);
-    var K2=K.filter(function(x){ var a=vm(x.uhrzeit), e=vm(x.uhrzeit_bis); return a!=null && v>=a-30 && (e==null || v<=e); });
+    var K2=K.filter(function(x){ var a=vm(x.uhrzeit), e=vm(x.uhrzeit_bis); if(e===0) e=null; return a!=null && v>=a-30 && (e==null || v<=e); });
     if(K2.length) K=K2;
   }
   if(K.length>1 && r.studio){
@@ -16962,6 +17115,14 @@ function _dl1332Termin(name, r){
 function _dl1332Bewerten(e){
   var r=e.r, t=e.t;
   e.unsicher = (r.layout!=='zeile' && !r.sicher);
+  // Build 1367: Folgen stehen da, ergeben aber nicht die Takes -> am Foto pruefen
+  var fs1367=(r.folgen||[]).reduce(function(a,c){ return a+c.takes; },0);
+  if(fs1367>0 && !r.sicher) e.unsicher=true;
+  // Build 1367: mehr als ein Take pro Minute ist kaum moeglich (2023: hoechstens 0,8)
+  if(r.takes!=null && r.von && r.bis){
+    var mi=function(x){ return +x.slice(0,2)*60 + +x.slice(3); }, dau=mi(r.bis)-mi(r.von);
+    if(dau>0 && r.takes>dau+5){ e.unsicher=true; r.hinweise.push(r.takes+' Takes in '+dau+' Minuten'); }
+  }
   e.status=''; e.farbe='var(--ink3)'; e.vorwahl=false;
   if(!t){ e.status=e.grund||'kein Termin'; return; }
   if(r.takes==null){ e.status='keine Takes erkannt'; return; }
@@ -16994,11 +17155,24 @@ function dl1332Lesen(text){
   if(!A.length){ showToast('Keine Dispo-Texte in der Datei gefunden'); return; }
   window._dl1332=A.map(function(a){
     var r=dlLesen(a.zeilen.join('\n'), {namen:[name]});
-    var m=_dl1332Termin(a.name, r);
+    var m=_dl1332Termin(a.name, r, a.zeilen.join('\n'));      // Build 1367: Text fuer Titel-/Studio-Abgleich
     var e={name:a.name, r:r, t:m.t, via:m.via, grund:m.grund};
     _dl1332Bewerten(e);
     e.an=e.vorwahl;
     return e;
+  });
+  // Build 1367: zwei Dispos mit Takes fuer denselben Termin. Gleiche Takes = dasselbe Blatt doppelt fotografiert,
+  // nur das erste bleibt vorgewaehlt. Verschiedene Takes: keins vorwaehlen, am Foto klaeren.
+  var proT={};
+  window._dl1332.forEach(function(e){ if(e.t && e.r.takes!=null) (proT[e.t.id]=proT[e.t.id]||[]).push(e); });   // Blaetter ohne Takes (Folgeseiten) stoeren nicht
+  Object.keys(proT).forEach(function(id){
+    var g=proT[id]; if(g.length<2) return;
+    var gleich=g.every(function(e){ return e.r.takes===g[0].r.takes; });
+    g.forEach(function(e,i){
+      if(gleich && i===0) return;
+      e.vorwahl=false; e.an=false; e.farbe='var(--warm)';
+      e.status=(gleich ? 'doppelt fotografiert (wie '+g[0].name+')' : g.length+' Dispos für diesen Termin, bitte am Foto prüfen')+(e.status?' · '+e.status:'');
+    });
   });
   dl1332Zeigen();
 }
@@ -17065,6 +17239,109 @@ function dl1332Uebernehmen(){
   showToast('✓ '+n+' Termin'+(n===1?'':'e')+' ergänzt');
   window._dl1332=null;
   dl1332Schliessen();
+  try{ if(typeof rDokumente==='function') rDokumente(); }catch(x){}
+}
+
+// ── Build 1368: Dispo-Referenz (geprueft aus Fotos, z. B. GVL 2023) ─────────
+// Datei {format:'synchron-dispo-referenz', eintraege:[...]} mit Termin-ID, Takes,
+// Folgen, Rolle und Produktionstitel. Fuellt nur leere Felder. Der Titel wird
+// Der Produktionstitel kommt in das eigene Feld gvl_titel; der Kalendertitel
+// bleibt unberuehrt (Abrechnungs-Abgleich). Alles in einem Schritt rueckgaengig.
+function dl1368Datei(inp){
+  var f=inp && inp.files && inp.files[0];
+  if(!f) return;
+  var fr=new FileReader();
+  fr.onload=function(){ var s=String(fr.result||''); inp.value=''; dl1368Lesen(s); };
+  fr.readAsText(f, 'utf-8');
+}
+function _dl1368TitelNeu(t, neu){ return !!neu && !t.gvl_titel; }
+function dl1368Lesen(text){
+  var j=null;
+  try{ j=JSON.parse(text); }catch(e){}
+  if(!j || j.format!=='synchron-dispo-referenz' || !Array.isArray(j.eintraege)){ showToast('Keine Dispo-Referenz-Datei'); return; }
+  var byId={}; (db.termine||[]).forEach(function(t){ if(t && t.id) byId[t.id]=t; });
+  window._dl1368=j.eintraege.map(function(e){
+    var t=e.termin_id ? byId[e.termin_id] : null;
+    if(t && e.datum && t.datum!==e.datum) t=null;                  // Termin verschoben oder andere Daten: nicht raten
+    var x={e:e, t:t, an:false, status:'', farbe:'var(--ink3)', waehlbar:false, abweichung:false};
+    var hatTk = t && t.takes!=null && String(t.takes).trim()!=='';
+    if(e.gvl===false){ x.status='nicht für die GVL'+(e.hinweis?' · '+e.hinweis:''); }
+    else if(t && t._dispoRef1368){ x.status='schon übernommen'; }
+    else if(!t){ x.status='kein passender Termin'+(e.hinweis?' · '+e.hinweis:''); x.farbe='var(--warm)'; }
+    else if(e.takes==null){ x.status='keine Takes'+(e.hinweis?' · '+e.hinweis:''); x.farbe='var(--warm)'; }
+    else if(hatTk){
+      if(parseInt(t.takes)!==e.takes){ x.abweichung=true; x.status='im Termin '+t.takes+' Takes, Dispo '+e.takes+' (bleibt)'; x.farbe='var(--red)'; }
+      else x.status='Takes schon eingetragen';
+      x.waehlbar = !t.gvl_takes_detail || !t.gvl_takes_detail.length || !t.rolle || _dl1368TitelNeu(t, e.titel);
+      x.an = x.waehlbar && !x.abweichung && !!e.vorwahl;
+    }
+    else{ x.waehlbar=true; x.an=!!e.vorwahl; x.status=e.hinweis ? e.hinweis : 'bereit'; x.farbe=e.hinweis?'var(--warm)':'var(--accent)'; }
+    return x;
+  });
+  dl1368Zeigen();
+}
+function dl1368Zeigen(){
+  var L=window._dl1368||[];
+  var el=document.getElementById('dl1368-sheet');
+  if(!el){
+    el=document.createElement('div'); el.id='dl1368-sheet';
+    el.style.cssText='position:fixed;inset:0;z-index:400;background:var(--paper);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)';
+    document.body.appendChild(el);
+  }
+  var n=L.filter(function(x){ return x.an; }).length;
+  var rang=function(x){ return x.abweichung?0 : (x.waehlbar&&!x.an)?1 : x.an?2 : 3; };
+  var sort=L.slice().sort(function(a,b){ return rang(a)-rang(b) || String(a.e.datum||'').localeCompare(String(b.e.datum||'')); });
+  var h='<div style="padding:14px 16px 10px;border-bottom:1px solid var(--hair)">'
+    +'<div style="font-size:17px;font-weight:700;color:var(--ink)">Dispo-Referenz</div>'
+    +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+L.length+' Dispos · '+n+' zum Übernehmen</div>'
+    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt. Kalendertitel bleiben. Rückgängig über den Verlauf.</div></div>'
+    +'<div style="flex:1;overflow:auto;padding:8px 12px">';
+  sort.forEach(function(x){
+    var i=L.indexOf(x), e=x.e, t=x.t;
+    var kopf=String(e.datum||'').split('-').reverse().join('.')+' · '+esc(e.titel||'')+(e.staffel?' S'+e.staffel:'');
+    var teile=[];
+    if(e.rolle) teile.push(esc(e.rolle));
+    if(e.takes!=null) teile.push('<b>'+e.takes+' Takes</b>');
+    if(e.detail && e.detail.length && !e.film) teile.push(e.detail.map(function(c){ return c.folge+':'+c.takes; }).join(', '));
+    var unter = t ? 'Termin: '+esc(t.titel||t.studio||'')+(_dl1368TitelNeu(t,e.titel)?' → GVL: '+esc(e.titel):'') : esc(e.studio||'');
+    h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--hair)">'
+      +(x.waehlbar?'<input type="checkbox" '+(x.an?'checked':'')+' onchange="window._dl1368['+i+'].an=this.checked;dl1368Zeigen()" style="width:20px;height:20px;margin-top:2px;flex:none">'
+                  :'<div style="width:20px;flex:none"></div>')
+      +'<div style="flex:1;min-width:0">'
+      +'<div style="font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+kopf+'</div>'
+      +'<div style="font-size:12px;color:var(--ink2);margin-top:2px">'+(teile.join(' · ')||'–')+'</div>'
+      +'<div style="font-size:11px;color:var(--ink3);margin-top:2px">'+unter+'</div>'
+      +'<div style="font-size:11px;color:'+x.farbe+';margin-top:2px">'+esc(x.status)+'</div>'
+      +'</div></div>';
+  });
+  h+='</div><div style="display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--hair)">'
+    +'<div onclick="dl1368Schliessen()" style="flex:1;text-align:center;padding:13px;border:1px solid var(--hair);border-radius:12px;font-weight:600;color:var(--ink);cursor:pointer">Schließen</div>'
+    +'<div onclick="dl1368Uebernehmen()" style="flex:2;text-align:center;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;'+(n?'background:var(--accent);color:#fff':'background:var(--hair);color:var(--ink4);pointer-events:none')+'">'+n+' übernehmen</div></div>';
+  el.innerHTML=h;
+  el.style.display='flex';
+}
+function dl1368Schliessen(){ var el=document.getElementById('dl1368-sheet'); if(el) el.style.display='none'; }
+function dl1368Uebernehmen(){
+  var L=(window._dl1368||[]).filter(function(x){ return x.an && x.t && x.e.takes!=null; });
+  if(!L.length) return;
+  pushSnapshotVorAktion();
+  var n=0, nTitel=0;
+  L.forEach(function(x){
+    var t=x.t, e=x.e, geaendert=false;
+    if(t.takes==null || String(t.takes).trim()===''){ t.takes=String(e.takes); geaendert=true; }
+    if((!t.gvl_takes_detail || !t.gvl_takes_detail.length) && e.detail && e.detail.length){
+      t.gvl_takes_detail=e.detail.map(function(c){ return {folge:c.folge, takes:c.takes}; }); geaendert=true;
+    }
+    if(!t.gvl_staffel && e.staffel && !e.film){ t.gvl_staffel=String(e.staffel); geaendert=true; }
+    if(!t.rolle && e.rolle){ t.rolle=e.rolle; geaendert=true; }
+    if(_dl1368TitelNeu(t, e.titel)){ t.gvl_titel=e.titel; nTitel++; geaendert=true; }
+    if(geaendert){ t._dispoRef1368={foto:e.foto||'', takes:e.takes, am:today()}; n++; }
+  });
+  save(db);
+  logAction('dispo_referenz', 'Dispo-Referenz: '+n+' Termin'+(n===1?'':'e')+' ergänzt'+(nTitel?', '+nTitel+' Titel':''), {anzahl:n});
+  showToast('✓ '+n+' Termin'+(n===1?'':'e')+' ergänzt');
+  window._dl1368=null;
+  dl1368Schliessen();
   try{ if(typeof rDokumente==='function') rDokumente(); }catch(x){}
 }
 
