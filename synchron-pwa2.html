@@ -5775,7 +5775,11 @@ window._BETA_TESTER = (function(){
   // Build 1387: Alias Whirlwind -> Masters of the Air (Termine 08./09.01.2024).
   // Build 1388: Karte zeigt die Takes-Grenzen fuer A, B, C bei der Laufzeit (Tim: GVL verstehen).
   // Build 1389: Hinweis, wenn eine Staffel ueber mehrere Jahre laufen koennte (Termine im Nachbarjahr, Staffel gleich oder unbekannt). Recherchierte Folgenzahl gilt dann nicht ungeprueft. KI liefert den deutschen Start der Staffel.
-  if(elH) elH.textContent = '1389';
+  // Build 1390: Bestaetigte Belege ohne Termin (GVL, Nachverguetung, Auslagen) zeigen in der Liste "✓ ohne Termin" statt "nicht zugeordnet".
+  // Build 1391: "Noch nicht abgerechnet": Knopf "Schon nachgefragt" markiert alle Tage eines Studios (abr_nachgefragt_am). Sie stehen dann unter "Nachgefragt · wartet", nach 28 Tagen ohne Gutschrift wieder offen. Kein Kalendereintrag.
+  // Build 1392: GVL-Liste: Sortierung per Tipp auf die Kopfzeile (Größte zuerst, Meiste Punkte, A–Z, Nach Studio, Nach Datum). Bei Punkte zeigt die rechte Spalte die geschätzten Punkte.
+  // Build 1393: GVL-Sortierung "Serien, dann Filme" mit Zwischenueberschriften.
+  if(elH) elH.textContent = '1393';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -13147,6 +13151,13 @@ function _gvlStaffelLabel1377(p){
   return s.join(', ');
 }
 function gvlTab1377(t){ window._gvlTab1377=t; rGVL(); }
+var _GVL_SORT1392={takes:['Größte zuerst'], art:['Serien, dann Filme'], punkte:['Meiste Punkte'], az:['A–Z'], studio:['Nach Studio'], datum:['Nach Datum']};
+function _gvlSort1392(){ var s=(db.gvlSort1392||'takes'); return _GVL_SORT1392[s]?s:'takes'; }
+function gvlSortWeiter1392(){
+  var R=['takes','art','punkte','az','studio','datum'], i=R.indexOf(_gvlSort1392());
+  db.gvlSort1392=R[(i+1)%R.length]; save(db); rGVL();
+  showToast('Sortiert: '+_GVL_SORT1392[db.gvlSort1392][0]);
+}
 function rGVL(){
   var list=document.getElementById('gvl-list'); if(!list) return;
   var y=_gvlJahr();
@@ -13195,17 +13206,32 @@ function rGVL(){
     +'</div>';
   // Liste
   var zeilen=keys.map(function(k,i){ return {k:k,i:i}; }).filter(function(z){ return statusVon(z.k)===tab; });
-  h+='<div style="display:flex;justify-content:space-between;padding:16px 20px 6px;font-size:11px;color:var(--ink3)"><div style="letter-spacing:.08em;text-transform:uppercase">'+(tab==='offen'?'Größte zuerst':tab==='gemeldet'?'Erledigt':'Nächstes Jahr wieder suchen')+'</div><div>Takes</div></div>';
+  // Build 1392 (Tim 20.12.2026): Sortierung umschaltbar (Takes, Punkte, A-Z, Studio, Datum). Indizes bleiben (gvlDetail1377).
+  var sort=_gvlSort1392(), SL=_GVL_SORT1392[sort];
+  var ptsVon=function(k){ if(prods[k]._pts1392!=null) return prods[k]._pts1392; var s2=0; try{ Object.keys(prods[k].staffeln).forEach(function(sk){ s2+=_gvlVerteil1384(k, sk, prods[k].staffeln[sk], g, (g.lauf||{})[k]||0, y).pts||0; }); }catch(e){} prods[k]._pts1392=s2; return s2; };
+  var nTit=function(k){ return String(prods[k].titel||'').toLowerCase().replace(/^(the|der|die|das|la|le|el|il)\s+/,''); };
+  if(sort==='punkte') zeilen.sort(function(a,b){ return (ptsVon(b.k)-ptsVon(a.k)) || (a.i-b.i); });
+  else if(sort==='az') zeilen.sort(function(a,b){ return nTit(a.k).localeCompare(nTit(b.k),'de'); });
+  else if(sort==='studio') zeilen.sort(function(a,b){ var sa=String(prods[a.k].studio||''), sb=String(prods[b.k].studio||''); if(!sa!==!sb) return sa?-1:1; return sa.localeCompare(sb,'de') || (a.i-b.i); });   // ohne Studio ans Ende
+  var istFilm=function(k){ var sk=Object.keys(prods[k].staffeln||{}); return sk.length>0 && sk.every(function(x){ return x==='Film'; }); };
+  if(sort==='art') zeilen.sort(function(a,b){ return (istFilm(a.k)-istFilm(b.k)) || (a.i-b.i); });   // Build 1393: Serien, dann Filme, je nach Takes
+  else if(sort==='datum') zeilen.sort(function(a,b){ return String(prods[a.k].datum_min||'').localeCompare(String(prods[b.k].datum_min||'')) || (a.i-b.i); });
+  h+='<div style="display:flex;justify-content:space-between;align-items:center;padding:10px 20px 2px;font-size:11px;color:var(--ink3)">'
+    +'<button onclick="gvlSortWeiter1392()" style="border:0;background:none;padding:6px 0;min-height:36px;font-family:var(--sans);font-size:11px;color:var(--ink3);letter-spacing:.08em;text-transform:uppercase;cursor:pointer">'+(tab==='offen'?'':(tab==='gemeldet'?'Erledigt':'Nächstes Jahr wieder suchen')+' · ')+SL[0]+' <span style="color:var(--accent);letter-spacing:0">⇅</span></button>'
+    +'<div>'+(sort==='punkte'?'Punkte':'Takes')+'</div></div>';
   if(!zeilen.length) h+='<div style="padding:28px 20px;text-align:center;color:var(--ink3);font-size:13px">'+(tab==='offen'?'Alles erledigt.':'Noch nichts.')+'</div>';
+  var _artVor1393=null;
   h+='<div style="padding:0 16px">'+zeilen.map(function(z){
     var p=prods[z.k], s=statusVon(z.k);
+    var _trenn='';
+    if(sort==='art'){ var _f=istFilm(z.k)?'Filme':'Serien'; if(_f!==_artVor1393){ _artVor1393=_f; var _nA=zeilen.filter(function(x){ return (istFilm(x.k)?'Filme':'Serien')===_f; }).length; _trenn='<div style="padding:14px 4px 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)">'+_f+' · '+_nA+'</div>'; } }
     var dot=s==='gemeldet'?'background:var(--accent)':s==='fehlt'?'background:var(--warm)':'border:1.5px solid var(--ink4);box-sizing:border-box';
     var meta=[p.studio, p.rolle, _gvlStaffelLabel1377(p), p.sender].filter(Boolean).join(' · ');
-    return '<button onclick="gvlDetail1377('+z.i+')" style="display:flex;width:100%;text-align:left;align-items:center;gap:12px;min-height:60px;border:0;border-top:1px solid var(--hair);background:none;padding:6px 4px;cursor:pointer;font-family:var(--sans);color:var(--ink)">'
+    return _trenn+'<button onclick="gvlDetail1377('+z.i+')" style="display:flex;width:100%;text-align:left;align-items:center;gap:12px;min-height:60px;border:0;border-top:1px solid var(--hair);background:none;padding:6px 4px;cursor:pointer;font-family:var(--sans);color:var(--ink)">'
       +'<span style="width:8px;height:8px;border-radius:50%;flex:none;'+dot+'" aria-hidden="true"></span>'
       +'<span style="flex:1;min-width:0"><span style="display:block;'+serif+';font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(p.titel)+'</span>'
       +'<span style="display:block;font-size:12px;color:var(--ink3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(meta)+'</span></span>'
-      +'<span style="'+serif+';font-size:17px;color:var(--ink2)">'+_gvlFmt1377(p.takes_gesamt)+'</span>'
+      +'<span style="'+serif+';font-size:17px;color:var(--ink2)">'+(sort==='punkte'?String(ptsVon(z.k)).replace('.',','):_gvlFmt1377(p.takes_gesamt))+'</span>'
       +'<span style="color:var(--ink4);font-size:16px" aria-hidden="true">›</span></button>';
   }).join('')+'</div>';
   h+='<div style="padding:18px 20px 28px;font-size:11px;line-height:1.5;color:var(--ink3)">In ARTSYS lassen sich nur Produktionen auswählen, die schon gesendet wurden. Streaming-Titel trotzdem suchen, viele laufen später im Fernsehen.</div>';
@@ -18208,8 +18234,11 @@ function rDokumente(){
   docs.forEach(function(d){
     var t = DOK_TYPES[d.typ||'sonstig'] || DOK_TYPES.sonstig;
     var linked = d.terminId ? '✓ Termin' : (d.ausgabeId ? '✓ Ausgabe' : '');
+    // Build 1390: bewusst ohne Termin gebuchte Belege (GVL, Nachverguetung, Auslagen) sind erledigt, nicht "nicht zugeordnet"
+    var _oT1390 = d.bestaetigt && !d.terminId && !d.ausgabeId && (d._keinTermin || /\bgvl\b/i.test(String(d.studio||'')));
+    if(!linked && _oT1390) linked = '✓ ohne Termin';
     if(d._stubAfterDeleteAll) linked = (linked?linked+' · ':'')+'archiviert';
-    var linkedColor = (d.terminId||d.ausgabeId) ? 'var(--accent)' : '';
+    var linkedColor = (d.terminId||d.ausgabeId||_oT1390) ? 'var(--accent)' : '';
     // Build 756: SH-Korrektur-Überholt-Badge
     var ueberholtBadge = '';
     var _isUeberholt = false;
@@ -28825,8 +28854,10 @@ function rMahnwesen(){
     try{ return t && t.nachgefragt_am && _nachfrageFaellig1312(t) > today() && _differenzOffen1312(t); }catch(e){ return false; }
   });
   _updateMahnBadge(offen.length + faellig.length);
+  var _na1391 = []; try{ _na1391 = _nochNichtAbgerechnet1360(); }catch(e){}
+  var _naW1391 = _na1391.warten || [];
 
-  if(!offen.length && !faellig.length && !warten.length){
+  if(!offen.length && !faellig.length && !warten.length && !_na1391.length && !_naW1391.length){
     el.innerHTML = '<div class="empty-state"><div class="empty-icon">✓</div><div class="empty-title">Alles bezahlt</div>'
       +'<div class="empty-sub">Keine überfälligen Forderungen</div></div>';
     return;
@@ -28874,7 +28905,7 @@ function rMahnwesen(){
   window._mahnAuf1337 = window._mahnAuf1337 || {};
 
   // ── Zusammenfassung ──
-  var _naSumme1360 = 0; try{ _nochNichtAbgerechnet1360().forEach(function(g){ _naSumme1360 += g.summe; }); }catch(e){}
+  var _naSumme1360 = 0; try{ _na1391.forEach(function(g){ _naSumme1360 += g.summe; }); _naW1391.forEach(function(g){ _naSumme1360 += g.summe; }); }catch(e){}
   var html = '<div style="font-size:13px;color:var(--ink3);margin:0 4px 4px">'
     + (offen.length ? '<b style="color:var(--ink);font-weight:600">'+fmtEur(summe)+'</b> offen · '+offen.length+' Gutschrift'+(offen.length===1?'':'en') : 'Keine offenen Gutschriften')
     + (_naSumme1360>0 ? '<br><b style="color:var(--ink);font-weight:600">'+fmtEur(_naSumme1360)+'</b> noch nicht abgerechnet' : '')
@@ -28893,7 +28924,7 @@ function rMahnwesen(){
   }
 
   // ── Nachgefragt · wartet (gleiche Produktion beim selben Studio = eine Zeile) ──
-  if(warten.length){
+  if(warten.length || _naW1391.length){
     var W = {}, wr = [];
     warten.forEach(function(t){
       var k = String(t.titel||'').toLowerCase()+'|'+String(t.studio||'').toLowerCase();
@@ -28919,6 +28950,23 @@ function rMahnwesen(){
         });
       }
     });
+    // Build 1391: Studios, bei denen die Abrechnung schon nachgefragt ist, je Studio eine Zeile
+    window._naWarten1391 = {};
+    _naW1391.forEach(function(g, j){
+      window._naWarten1391[g.key] = g;
+      var n = g.termine.length;
+      html += zeile("_mahnGruppeAuf1337('nw:"+g.key+"')", C.warm, esc(g.name),
+        n+' Tag'+(n===1?'':'e')+' · noch nicht abgerechnet',
+        betragHtml(g.summe), 'ab '+kurz(g.ab), !wr.length && j===0);
+      if(window._mahnAuf1337['nw:'+g.key]){
+        g.termine.forEach(function(t){
+          html += '<div onclick="openDetail(\''+t.id+'\');switchView(\'termine\')" style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px 7px 34px;font-size:12px;color:var(--ink2);background:var(--paper);cursor:pointer">'
+            +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+kurz(t.datum)+' · '+esc(String(t.titel||'').split('(')[0])+'</span>'
+            +'<span style="flex:none">'+fmtEur(t._gage1360)+'</span></div>';
+        });
+        html += '<div style="padding:4px 14px 12px 34px;background:var(--paper);text-align:right"><span onclick="_naNachgefragtZurueck1391(\''+g.key+'\')" style="font-size:11px;color:var(--ink3);text-decoration:underline;cursor:pointer">zurücknehmen</span></div>';
+      }
+    });
     html += '</div>';
   }
 
@@ -28927,7 +28975,7 @@ function rMahnwesen(){
   // Gutschrift (kein Link in dbv2, keine gutschrift_nr). Bisher nur als Zahl im Reiter
   // Dauer sichtbar; FFS hatte so 35 Tage seit Mai ohne Abrechnung, unbemerkt.
   try{
-    var _na = _nochNichtAbgerechnet1360();
+    var _na = _na1391;
     if(_na.length){
       window._naGruppen1360 = {};
       html += label('Noch nicht abgerechnet') + karteAuf;
@@ -28936,6 +28984,7 @@ function rMahnwesen(){
         var farbe = g.maxTage>90 ? C.rot : g.maxTage>60 ? C.warm : C.grau;
         html += zeile("_mahnGruppeAuf1337('na:"+g.key+"')", farbe, esc(g.name),
           (g.eigen?'Rechnung noch nicht geschrieben · ':'')   // Build 1365: eigene Rechnung, kein Studio im Verzug
+          +(g.nachgefragt?'nachgefragt '+kurz(g.nachgefragt)+', keine Antwort · ':'')   // Build 1391
           +g.termine.length+' Aufnahmetag'+(g.termine.length===1?'':'e')+' · '+esc(g.titel.slice(0,3).join(', '))+(g.titel.length>3?' …':''),
           betragHtml(g.summe), g.maxTage+' Tage', i===0);
         if(window._mahnAuf1337['na:'+g.key]){
@@ -28947,6 +28996,7 @@ function rMahnwesen(){
           if(!g.eigen)   // Build 1365: eigene Rechnung -> keine Nachfrage ans Studio
           html += '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
             +'<div onclick="_naMail1360(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:'+C.braun+';background:#fff;cursor:pointer">Nachfrage vorbereiten</div>'
+            +'<div onclick="_naNachgefragt1391(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:var(--accent);background:#fff;cursor:pointer">✓ '+(g.nachgefragt?'Erneut nachgefragt':'Schon nachgefragt')+'</div>'
             +'</div>';
         }
       });
@@ -29054,7 +29104,8 @@ function _nochNichtAbgerechnet1360(){
     // Backup 2026-12-17-1817 nur TNT (63 -> 60).
     return Math.min(60, Math.max(42, Math.round(m) + 28));
   };
-  var G = {}, R = [];
+  var G = {}, R = [], GW = {}, RW = [];
+  var _heute1391 = today();
   (db.termine||[]).forEach(function(t){
     if(!t || !t.datum || t.datum < grenzeAlt || t.datum > grenzeNeu) return;
     if(verkn[t.id] || t.gutschrift_nr) return;
@@ -29064,6 +29115,15 @@ function _nochNichtAbgerechnet1360(){
     var key = _key1365(studio);
     var frist = _frist1365(key);
     if(Math.floor((ms - new Date(t.datum).getTime())/86400000) <= frist) return;
+    // Build 1391 (Tim 20.12.2026): schon nachgefragt -> wartet, bis die Erinnerungsfrist um ist
+    var _ab1391 = _naNachgefragtAb1391(t);
+    if(_ab1391 && _ab1391 > _heute1391){
+      if(!GW[key]){ GW[key] = {key:key, name:studio, termine:[], summe:0, ab:_ab1391, am:t.abr_nachgefragt_am}; RW.push(key); }
+      var gw = GW[key]; t._gage1360 = gage; gw.termine.push(t); gw.summe += gage;
+      if(studio.length < gw.name.length) gw.name = studio;
+      if(_ab1391 < gw.ab){ gw.ab = _ab1391; gw.am = t.abr_nachgefragt_am; }
+      return;
+    }
     if(!G[key]){ G[key] = {key:key, name:studio, termine:[], titel:[], summe:0, maxTage:0, frist:frist,
                            eigen:(_k3_1365[key]||0) > (_kx1365[key]||0)}; R.push(key); }
     var g = G[key]; t._gage1360 = gage;
@@ -29071,9 +29131,35 @@ function _nochNichtAbgerechnet1360(){
     g.termine.push(t); g.summe += gage;
     var ti = String(t.titel||'').split('(')[0].trim(); if(ti && g.titel.indexOf(ti)<0) g.titel.push(ti);
     var tage = Math.floor((ms - new Date(t.datum).getTime())/86400000); if(tage > g.maxTage) g.maxTage = tage;
+    if(t.abr_nachgefragt_am && (!g.nachgefragt || t.abr_nachgefragt_am > g.nachgefragt)) g.nachgefragt = String(t.abr_nachgefragt_am).slice(0,10);   // Build 1391: Frist um, wieder offen
   });
-  return R.map(function(k){ var g=G[k]; g.termine.sort(function(a,b){ return a.datum<b.datum?-1:1; }); return g; })
+  var _out = R.map(function(k){ var g=G[k]; g.termine.sort(function(a,b){ return a.datum<b.datum?-1:1; }); return g; })
           .sort(function(a,b){ return b.summe - a.summe; });
+  _out.warten = RW.map(function(k){ var g=GW[k]; g.termine.sort(function(a,b){ return a.datum<b.datum?-1:1; }); return g; })
+          .sort(function(a,b){ return a.ab < b.ab ? -1 : 1; });
+  return _out;
+}
+// Build 1391 (Tim 20.12.2026): Aufnahmetage ohne Gutschrift als "nachgefragt" markieren, alle Tage
+// eines Studios auf einmal. Eigenes Feld abr_nachgefragt_am, getrennt von nachgefragt_am (Differenzen),
+// damit die Differenz-Logik und die Termin-Erinnerungen unberuehrt bleiben. Nur in "Offene Honorare",
+// kein Kalendereintrag. Kommt die Gutschrift, fallen die Tage von selbst heraus.
+function _naNachgefragtAb1391(t){
+  if(!t || !t.abr_nachgefragt_am) return null;
+  var ab = new Date(String(t.abr_nachgefragt_am).slice(0,10)+'T12:00:00'); ab.setDate(ab.getDate() + _NACHFRAGE_TAGE_1312);
+  return ab.toISOString().slice(0,10);
+}
+function _naNachgefragt1391(key){
+  var g = (window._naGruppen1360||{})[key]; if(!g || !g.termine.length) return;
+  var h = today();
+  g.termine.forEach(function(t){ t.abr_nachgefragt_am = h; });
+  save(db); rMahnwesen();
+  var ab = _naNachgefragtAb1391(g.termine[0]);
+  showToast('✓ '+g.name+': '+g.termine.length+' Tag'+(g.termine.length===1?'':'e')+' nachgefragt · Erinnerung ab '+fd(ab));
+}
+function _naNachgefragtZurueck1391(key){
+  var g = (window._naWarten1391||{})[key]; if(!g) return;
+  g.termine.forEach(function(t){ delete t.abr_nachgefragt_am; });
+  save(db); rMahnwesen(); showToast('↩ Nachfrage zurückgenommen');
 }
 function _naMailText1360(key){
   // Nachfrage fuer Aufnahmetage ohne Gutschrift, nach Produktion gruppiert. Hat das Studio
