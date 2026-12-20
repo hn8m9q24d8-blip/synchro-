@@ -5779,7 +5779,8 @@ window._BETA_TESTER = (function(){
   // Build 1391: "Noch nicht abgerechnet": Knopf "Schon nachgefragt" markiert alle Tage eines Studios (abr_nachgefragt_am). Sie stehen dann unter "Nachgefragt · wartet", nach 28 Tagen ohne Gutschrift wieder offen. Kein Kalendereintrag.
   // Build 1392: GVL-Liste: Sortierung per Tipp auf die Kopfzeile (Größte zuerst, Meiste Punkte, A–Z, Nach Studio, Nach Datum). Bei Punkte zeigt die rechte Spalte die geschätzten Punkte.
   // Build 1393: GVL-Sortierung "Serien, dann Filme" mit Zwischenueberschriften.
-  if(elH) elH.textContent = '1393';
+  // Build 1394: Offene Honorare: Nach dem Mailentwurf fragt die App "Mail verschickt?", erst dann gemahnt/nachgefragt. Gemahnte Studios warten 14 Tage oben unter "Nachgefragt · wartet".
+  if(elH) elH.textContent = '1394';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -28904,6 +28905,57 @@ function rMahnwesen(){
   window._mahnGruppen1337 = gruppen;
   window._mahnAuf1337 = window._mahnAuf1337 || {};
 
+  // Build 1394 (Tim 20.12.2026): Studios, deren offene Gutschriften alle in den letzten 14 Tagen gemahnt
+  // wurden, warten oben unter "Nachgefragt · wartet". Ohne Zahlung nach 14 Tagen wieder unten.
+  var GW1394 = [];
+  G = G.filter(function(g){
+    var B = g.belege.filter(function(b){ return b.erw.mahnbar; }); if(!B.length) return true;
+    var letzt = B.map(function(b){ var L=_mahnLogGet(b.ab); return L.length ? String(L[L.length-1]).slice(0,10) : ''; });
+    if(letzt.some(function(x){ return !x; })) return true;
+    var am = letzt.slice().sort()[0], ab = new Date(am+'T12:00:00'); ab.setDate(ab.getDate()+_MAHN_WARTEN1394);
+    g._wAb = ab.toISOString().slice(0,10); g._wAm = letzt.slice().sort().pop();
+    if(g._wAb <= today()) return true;
+    GW1394.push(g); return false;
+  });
+  // Build 1394: Zeile je Studio (unbezahlt), auch fuer gemahnte Studios unter "Nachgefragt · wartet"
+  var _ubZeile1394 = function(g, i, wartet){
+    var html = '';
+      var n = g.belege.length;
+      var titel = []; g.belege.forEach(function(b){ b.titel.forEach(function(x){ x=String(x).split('(')[0].replace(/\s+-\d+-?\s*$/,'').trim(); if(titel.indexOf(x)<0) titel.push(x); }); });
+      var farbe = !g.mahnbar ? C.grau : g.maxTage>60 ? C.rot : g.maxTage>30 ? C.warm : C.grau;
+      var tageTxt = g.mahnbar ? g.maxTage+' Tage' : 'erwartet';
+      if(wartet){ farbe = C.warm; tageTxt = 'ab '+kurz(g._wAb); }   // Build 1394
+      html += zeile("_mahnGruppeAuf1337('"+g.key+"')", farbe, esc(g.name),
+        n+' Gutschrift'+(n===1?'':'en')+(wartet?' · gemahnt '+kurz(g._wAm):'')+(titel.length?' · '+esc(titel.join(', ')):''),
+        betragHtml(g.summe), tageTxt, i===0);
+      if(window._mahnAuf1337[g.key]){
+        g.belege.slice().sort(function(a,b){ return String(a.datum)<String(b.datum)?-1:1; }).forEach(function(b){
+          var log = _mahnLogGet(b.ab);
+          html += '<div onclick="'+(b.tid?"openDetail('"+b.tid+"');switchView('termine')":'')+'" style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px 7px 34px;font-size:12px;color:var(--ink2);background:var(--paper);cursor:pointer">'
+            +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(b.datum?kurz(b.datum)+' · ':'')+esc((b.titel[0]||('Beleg '+(b.ab.beleg_nr||''))).split('(')[0])
+            +(b.erw.korrektur?' <span style="color:var(--ink3)">· Korrektur, Differenz</span>':'')
+            +(log.length?' <span style="color:var(--accent)">· gemahnt '+kurz(log[log.length-1])+'</span>':'')+'</span>'
+            +'<span style="flex:none;display:flex;align-items:center;gap:8px">'+fmtEur(b.erw.betrag)
+            +'<span onclick="event.stopPropagation();_bezahltSheet1362(\''+b.ab.id+'\')" style="font-size:10.5px;padding:2px 8px;border:1px solid var(--hair);border-radius:10px;color:var(--ink3);background:#fff">bezahlt</span></span></div>';
+        });
+        var _fr1394 = window._mahnFrage1394;
+        if(_fr1394 && _fr1394.art==='mahn' && _fr1394.key===g.key){
+          html += _mahnFrageHtml1394("_mahnFrageJa1394()", 'Ja, gemahnt');
+        } else if(g.mahnbar){
+          var gemahnt = g.belege.filter(function(b){ return _mahnLogGet(b.ab).length; }).length;
+          html += '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
+            +'<div onclick="mahnEmailStudio1337(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:'+C.braun+';background:#fff;cursor:pointer">✉ '
+            +(n===1?'Zahlungserinnerung':'Eine Erinnerung für alle '+n)+'</div>'
+            +(gemahnt?'<div onclick="mahnGruppeUndo1337(\''+g.key+'\')" style="font-size:11px;color:var(--ink3);text-decoration:underline;cursor:pointer">zurücknehmen</div>':'')
+            +'</div>';
+        } else {
+          var b0 = g.belege[0];
+          html += '<div style="padding:4px 14px 12px 34px;font-size:11px;color:var(--ink3);background:var(--paper)">'
+            +(b0.erw.art==='sh' ? 'Restzahlung laut Abrechnung. Kein Mahnfall, bei Studio Hamburg nachfragen.' : 'GVL-Ausschüttung. Kein Mahnfall, bei der GVL nachfragen.')+'</div>';
+        }
+      }
+    return html;
+  };
   // ── Zusammenfassung ──
   var _naSumme1360 = 0; try{ _na1391.forEach(function(g){ _naSumme1360 += g.summe; }); _naW1391.forEach(function(g){ _naSumme1360 += g.summe; }); }catch(e){}
   var html = '<div style="font-size:13px;color:var(--ink3);margin:0 4px 4px">'
@@ -28924,7 +28976,7 @@ function rMahnwesen(){
   }
 
   // ── Nachgefragt · wartet (gleiche Produktion beim selben Studio = eine Zeile) ──
-  if(warten.length || _naW1391.length){
+  if(warten.length || _naW1391.length || GW1394.length){
     var W = {}, wr = [];
     warten.forEach(function(t){
       var k = String(t.titel||'').toLowerCase()+'|'+String(t.studio||'').toLowerCase();
@@ -28967,6 +29019,7 @@ function rMahnwesen(){
         html += '<div style="padding:4px 14px 12px 34px;background:var(--paper);text-align:right"><span onclick="_naNachgefragtZurueck1391(\''+g.key+'\')" style="font-size:11px;color:var(--ink3);text-decoration:underline;cursor:pointer">zurücknehmen</span></div>';
       }
     });
+    GW1394.forEach(function(g, j){ html += _ubZeile1394(g, (!wr.length && !_naW1391.length && j===0) ? 0 : 1, true); });   // Build 1394
     html += '</div>';
   }
 
@@ -28993,7 +29046,9 @@ function rMahnwesen(){
               +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+kurz(t.datum)+' · '+esc(String(t.titel||'').split('(')[0])+'</span>'
               +'<span style="flex:none">'+fmtEur(t._gage1360)+'</span></div>';
           });
-          if(!g.eigen)   // Build 1365: eigene Rechnung -> keine Nachfrage ans Studio
+          var _fn1394 = window._mahnFrage1394;
+          if(!g.eigen && _fn1394 && _fn1394.art==='na' && _fn1394.key===g.key) html += _mahnFrageHtml1394("_mahnFrageJa1394()", 'Ja, nachgefragt');
+          else if(!g.eigen)   // Build 1365: eigene Rechnung -> keine Nachfrage ans Studio
           html += '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
             +'<div onclick="_naMail1360(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:'+C.braun+';background:#fff;cursor:pointer">Nachfrage vorbereiten</div>'
             +'<div onclick="_naNachgefragt1391(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:var(--accent);background:#fff;cursor:pointer">✓ '+(g.nachgefragt?'Erneut nachgefragt':'Schon nachgefragt')+'</div>'
@@ -29007,38 +29062,7 @@ function rMahnwesen(){
   // ── Unbezahlt nach Studio ──
   if(G.length){
     html += label('Unbezahlt · nach Studio') + karteAuf;
-    G.forEach(function(g, i){
-      var n = g.belege.length;
-      var titel = []; g.belege.forEach(function(b){ b.titel.forEach(function(x){ x=String(x).split('(')[0].replace(/\s+-\d+-?\s*$/,'').trim(); if(titel.indexOf(x)<0) titel.push(x); }); });
-      var farbe = !g.mahnbar ? C.grau : g.maxTage>60 ? C.rot : g.maxTage>30 ? C.warm : C.grau;
-      var tageTxt = g.mahnbar ? g.maxTage+' Tage' : 'erwartet';
-      html += zeile("_mahnGruppeAuf1337('"+g.key+"')", farbe, esc(g.name),
-        n+' Gutschrift'+(n===1?'':'en')+(titel.length?' · '+esc(titel.join(', ')):''),
-        betragHtml(g.summe), tageTxt, i===0);
-      if(window._mahnAuf1337[g.key]){
-        g.belege.slice().sort(function(a,b){ return String(a.datum)<String(b.datum)?-1:1; }).forEach(function(b){
-          var log = _mahnLogGet(b.ab);
-          html += '<div onclick="'+(b.tid?"openDetail('"+b.tid+"');switchView('termine')":'')+'" style="display:flex;justify-content:space-between;gap:10px;padding:7px 14px 7px 34px;font-size:12px;color:var(--ink2);background:var(--paper);cursor:pointer">'
-            +'<span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(b.datum?kurz(b.datum)+' · ':'')+esc((b.titel[0]||('Beleg '+(b.ab.beleg_nr||''))).split('(')[0])
-            +(b.erw.korrektur?' <span style="color:var(--ink3)">· Korrektur, Differenz</span>':'')
-            +(log.length?' <span style="color:var(--accent)">· gemahnt '+kurz(log[log.length-1])+'</span>':'')+'</span>'
-            +'<span style="flex:none;display:flex;align-items:center;gap:8px">'+fmtEur(b.erw.betrag)
-            +'<span onclick="event.stopPropagation();_bezahltSheet1362(\''+b.ab.id+'\')" style="font-size:10.5px;padding:2px 8px;border:1px solid var(--hair);border-radius:10px;color:var(--ink3);background:#fff">bezahlt</span></span></div>';
-        });
-        if(g.mahnbar){
-          var gemahnt = g.belege.filter(function(b){ return _mahnLogGet(b.ab).length; }).length;
-          html += '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
-            +'<div onclick="mahnEmailStudio1337(\''+g.key+'\')" style="flex:1;padding:8px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:'+C.braun+';background:#fff;cursor:pointer">✉ '
-            +(n===1?'Zahlungserinnerung':'Eine Erinnerung für alle '+n)+'</div>'
-            +(gemahnt?'<div onclick="mahnGruppeUndo1337(\''+g.key+'\')" style="font-size:11px;color:var(--ink3);text-decoration:underline;cursor:pointer">zurücknehmen</div>':'')
-            +'</div>';
-        } else {
-          var b0 = g.belege[0];
-          html += '<div style="padding:4px 14px 12px 34px;font-size:11px;color:var(--ink3);background:var(--paper)">'
-            +(b0.erw.art==='sh' ? 'Restzahlung laut Abrechnung. Kein Mahnfall, bei Studio Hamburg nachfragen.' : 'GVL-Ausschüttung. Kein Mahnfall, bei der GVL nachfragen.')+'</div>';
-        }
-      }
-    });
+    G.forEach(function(g, i){ html += _ubZeile1394(g, i, false); });
     html += '</div>';
   }
 
@@ -29197,6 +29221,7 @@ function _naMailText1360(key){
 function _naMail1360(key){
   var m = _naMailText1360(key); if(!m) return;
   window.location.href = 'mailto:'+m.an+'?subject='+encodeURIComponent(m.betreff)+'&body='+encodeURIComponent(m.text);
+  window._mahnFrage1394 = {art:'na', key:key}; setTimeout(function(){ try{ rMahnwesen(); }catch(e){} }, 400);   // Build 1394: erst fragen, ob gesendet
 }
 // Build 1362 (Tim 18.12.2026): Gutschrift von Hand als bezahlt markieren. Fuer Zahlungen,
 // die der Kontoabgleich nicht sieht, etwa vor Beginn der Kontodaten (EVA 2144/20251203,
@@ -29247,7 +29272,7 @@ function mahnEmailStudio1337(key){
   var g = (window._mahnGruppen1337||{})[key]; if(!g) return;
   var B = g.belege.filter(function(b){ return b.erw.mahnbar; });
   if(!B.length) return;
-  if(B.length===1){ mahnEmail(B[0].ab.id); _mahnMarkiere1337(B); return; }
+  if(B.length===1){ mahnEmail(B[0].ab.id); _mahnFrageSetzen1394(key); return; }
   var profil = db.profil||{};
   var summe = B.reduce(function(s,b){ return s+(b.erw.betrag||0); }, 0);
   var zeilen = B.map(function(b){
@@ -29264,13 +29289,30 @@ function mahnEmailStudio1337(key){
     +'Vielen Dank und viele Grüße\n'+(profil.name||'');
   var mail = _findStudioEmail(g.name||'');
   window.location.href = (mail?'mailto:'+mail:'mailto:')+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent(body);
-  _mahnMarkiere1337(B);
+  _mahnFrageSetzen1394(key);
+}
+// Build 1394 (Tim 20.12.2026): Die App sieht nicht, ob die Mail rausging. Nach dem Oeffnen des Entwurfs fragt
+// sie im Studio nach "Mail verschickt?". Erst "Ja" markiert als gemahnt bzw. nachgefragt.
+var _MAHN_WARTEN1394 = 14;
+function _mahnFrageSetzen1394(key){ window._mahnFrage1394 = {art:'mahn', key:key}; setTimeout(function(){ try{ rMahnwesen(); }catch(e){} }, 400); }
+function _mahnFrageHtml1394(ja, jaTxt){
+  return '<div style="display:flex;gap:8px;align-items:center;padding:6px 14px 12px 34px;background:var(--paper)">'
+    +'<div style="flex:none;font-size:12px;color:var(--ink2)">Mail verschickt?</div>'
+    +'<div onclick="'+ja+'" style="flex:1;padding:8px;border:1px solid var(--accent);border-radius:9px;text-align:center;font-size:12px;font-weight:600;color:var(--accent);background:#fff;cursor:pointer">✓ '+jaTxt+'</div>'
+    +'<div onclick="window._mahnFrage1394=null;rMahnwesen()" style="flex:none;padding:8px 10px;font-size:12px;color:var(--ink3);cursor:pointer">Nein</div></div>';
+}
+function _mahnFrageJa1394(){
+  var f = window._mahnFrage1394; window._mahnFrage1394 = null; if(!f) return;
+  if(f.art==='na'){ _naNachgefragt1391(f.key); return; }
+  var g = (window._mahnGruppen1337||{})[f.key]; if(!g){ rMahnwesen(); return; }
+  _mahnMarkiere1337(g.belege.filter(function(b){ return b.erw.mahnbar; }));
 }
 function _mahnMarkiere1337(B){
   if(!db.mahnLog) db.mahnLog={};
   B.forEach(function(b){ var k=_mahnLogKey(b.ab); if(!k) return; (db.mahnLog[k]=db.mahnLog[k]||[]).push(today()); });
   save(db);
-  showToast('✉ Mail-Entwurf geöffnet · '+B.length+' als gemahnt markiert');
+  var _ab1394 = new Date(today()+'T12:00:00'); _ab1394.setDate(_ab1394.getDate()+_MAHN_WARTEN1394);
+  showToast('✓ '+B.length+' als gemahnt markiert · wartet bis '+fd(_ab1394.toISOString().slice(0,10)));
   rMahnwesen();
 }
 function mahnGruppeUndo1337(key){
