@@ -2094,7 +2094,7 @@ function _titelNeu1371(t){
 var _ARBEITSTITEL1372={'Kingdom':'Hijack','Mechanical':'Silo','Scream: Blackmore (P1)':'Scream VI','Bloom':'The New Look','Zoltar':'The Big Door Prize','The Golden Bowl':'Drive-Away Dolls','Black Harvest':'Dark Harvest','Mammals':'Dumb Money','App Adult HF':'Appropriate Adult'};   // Build 1379: Synchronkartei
 var _FILME1373={'Scream VI':1,'Drive-Away Dolls':1,'Dark Harvest':1,'Dumb Money':1};   // Build 1373: Film, Takes als Film-Eintrag (Folge 0)
 // Build 1380: Titel-Aliasse (Arbeitstitel -> offizieller Titel). Kalendertitel bleibt, nur die GVL-Zuordnung folgt dem Alias.
-var _ALIAS1380={'hourglass':'Monarch: Legacy of Monsters','jambalaya':'Secret Invasion','jambalaya (marvel)':'Secret Invasion','bc project':'One Battle After Another'};
+var _ALIAS1380={'hourglass':'Monarch: Legacy of Monsters','jambalaya':'Secret Invasion','jambalaya (marvel)':'Secret Invasion','bc project':'One Battle After Another','whirlwind':'Masters of the Air'};   // Build 1387: Whirlwind = Arbeitstitel Masters of the Air (Dispo 06.12.2023)
 function _gvlAlias1380(ti){ var k=String(ti||'').trim().toLowerCase(); if(!k) return ''; var g=(typeof db!=='undefined'&&db&&db.gvl1369)||{}; return (g.alias&&g.alias[k])||_ALIAS1380[k]||''; }
 function _gvlTitel1380(t){ return String((t&&(t.gvl_titel||_gvlAlias1380(t.titel)||t.titel||t.studio))||'').trim(); }
 function _gvlKey1380(t){ return _gvlTitel1380(t).toLowerCase(); }
@@ -5756,7 +5756,10 @@ window._BETA_TESTER = (function(){
   // Build 1382: GVL-Staffelkarte verteilt Takes ohne Folgennummer gleichmaessig auf die Folgen mit der Rolle und zeigt je Folge den Wert zum Eintragen (gezaehlt + Anteil, Kategorie, Punkte). Folgenzahl recherchiert (Import "folgen", KI folgen_mit_rolle, Herkunft nfolgenQ). Filme ohne Detail per Import "filme".
   // Build 1383: Takes ohne Folgennummer fuellen die Folgen auf ein gemeinsames Niveau auf (statt gleicher Aufschlag), gezaehlte Takes bleiben Untergrenze.
   // Build 1384: Folgen nur aus dem belegten Bereich des Jahres (keine Phantomfolgen bei Staffeln ueber zwei Jahre). Folgen aus dem Dispo-Kopf (gvl_blatt) zuerst auf ihre Folgen. Takes ueber das Detail hinaus gehen nicht mehr verloren. Eine Rechnung fuer Liste und Karte.
-  if(elH) elH.textContent = '1384';
+  // Build 1385: Laufzeit je Folge mit Herkunft (laufFolgeQ: hand/import/ki). Import "lauf_folge", Jahreslauf fragt die Minuten der zu meldenden Folgen ab. Plausibilitaet gegen die Serienlaufzeit.
+  // Build 1386: Laufzeit mit Quelle und Spanne (db.gvl1369.laufQuelle). Import "lauf_quelle" ersetzt alte Importwerte ohne Quelle. Karte zeigt Quelle und Grenzfall. KI nennt Quelle und nimmt TheTVDB fuer Minuten je Folge.
+  // Build 1387: Alias Whirlwind -> Masters of the Air (Termine 08./09.01.2024).
+  if(elH) elH.textContent = '1387';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -8273,6 +8276,23 @@ function _jsonAusAntwort1345(data){
   }
   throw new Error('kein JSON');
 }
+// Build 1385: Folgen dieser Produktion, die in einem Jahr mit offener GVL-Frist gemeldet werden und noch keine eigene Laufzeit haben (hoechstens 20)
+function _laufFolgenOffen1385(p){
+  try{
+    var hj=parseInt(_heute1345().slice(0,4)), g=_g1369Ro(), lf=g.laufFolge||{}, st=g.status||{}, gk=_gvlKey1380(p.termine[0]), out=[];
+    if(!window._lfCache1385) window._lfCache1385={};
+    for(var y=hj-3; y<=hj; y++){
+      if(!p.termine.some(function(t){ return String(t.datum||'').slice(0,4)===String(y); })) continue;
+      var sx=st[y+'|'+gk]; if(sx && sx.s==='gemeldet') continue;
+      if(!window._lfCache1385[y]) window._lfCache1385[y]=gvlBuildData(y);
+      var P=window._lfCache1385[y][gk]; if(!P) continue;
+      Object.keys(P.staffeln).forEach(function(sk){ if(sk==='Film' || !(P.staffeln[sk].staffel>0)) return;
+        var V=_gvlVerteil1384(gk, sk, P.staffeln[sk], g, g.lauf[gk]||0);
+        (V.vListe||[]).forEach(function(x){ var f='S'+P.staffeln[sk].staffel+'E'+x.n; if(!lf[gk+'|'+sk+'|F'+x.n] && out.indexOf(f)<0) out.push(f); }); });
+    }
+    return out.slice(0,20);
+  }catch(e){ return []; }
+}
 function _senderPrompt1345(p, nurZweit){
   var t=p.termine[0], st=_hatStaffel1345(t)?_staffelVonTermin(t):0;
   var mon=(p.von||'').slice(0,7);
@@ -8291,13 +8311,17 @@ function _senderPrompt1345(p, nurZweit){
   }
   // Build 1381: Titelpruefung nach Tims Regelwerk
   c+='\nTitelpruefung: Finde den offiziellen Originaltitel genau dieser Produktion. Ein Treffer zaehlt NUR, wenn mindestens eine der genannten Rollen in der Besetzung vorkommt (IMDb, fernsehserien.de, Sender- oder Verleihseite, Synchronkartei). Suche zuerst ueber den Titel zusammen mit einer Rolle. Findest du so nichts, ist der Titel vermutlich ein Arbeitstitel: suche dann ueber die Rollennamen zusammen, Synchronstudio und Aufnahmejahr. Die Synchronkartei traegt Produktionen meist erst nach der Veroeffentlichung ein; fuer neue Produktionen IMDb oder fernsehserien.de nehmen. Ohne belegte Rolle "titel_offiziell" leer lassen.\n';
-  c+='\nAntworte am Ende NUR mit JSON:\n{"titel_offiziell":"offizieller Originaltitel oder leer","rolle_belegt":"die Rolle, die du in der Besetzung gefunden hast, oder leer","folgen_mit_rolle":"Anzahl Folgen dieser Staffel, in denen die Rolle vorkommt (Episodenliste); spielt sie in allen, die Folgenzahl der Staffel; unbekannt: leer","sender":"Name des deutschen Erstveroeffentlichers, bei Kino KINO","art":"kino|stream|pay|free","wahrsch":0-100,"laufzeit":"uebliche Laufzeit einer Folge bzw. des Films in Minuten, Zahl","titel_de":"deutscher Titel laut Synchronkartei oder Verleih, sonst leer","zweit":[{"sender":"Name","art":"stream|pay|free","seit":"JJJJ-MM"}],"notiz":"kurz"}\n"wahrsch" ehrlich: niedrig, wenn du die Produktion nicht eindeutig findest. "zweit" leer lassen, wenn nichts belegt ist.';
+  // Build 1385: im Jahreslauf die Minuten der zu meldenden Folgen
+  var _lfL=(window._senderArt1385==='jahr')?_laufFolgenOffen1385(p):[];
+  if(_lfL.length) c+='\nLaufzeit einzelner Folgen: Fuer diese Folgen brauche ich die Originallaufzeit ohne Werbung in Minuten: '+_lfL.join(', ')+'. Gute Quelle ist die Staffelseite bei thetvdb.com (Spalte Runtime, Laufzeit ohne Werbung, z. B. thetvdb.com/series/ncis/seasons/official/20). Nur eintragen, was du fuer genau diese Folge findest; keine Sendeplatzlaenge mit Werbung, nichts schaetzen. Ueberlange Folgen (Pilot, Finale, Doppelfolge) mit "special":true.\n';
+  c+='\nAntworte am Ende NUR mit JSON:\n{"titel_offiziell":"offizieller Originaltitel oder leer","rolle_belegt":"die Rolle, die du in der Besetzung gefunden hast, oder leer","folgen_mit_rolle":"Anzahl Folgen dieser Staffel, in denen die Rolle vorkommt (Episodenliste); spielt sie in allen, die Folgenzahl der Staffel; unbekannt: leer","sender":"Name des deutschen Erstveroeffentlichers, bei Kino KINO","art":"kino|stream|pay|free","wahrsch":0-100,"laufzeit":"uebliche Laufzeit einer Folge bzw. des Films in Minuten ohne Werbung, Zahl","laufzeit_spanne":"kuerzeste-laengste Folge dieser Staffel in Minuten, z. B. 41-58, oder leer","laufzeit_quelle":"URL der Quelle fuer die Laufzeit (thetvdb.com, Wikipedia, Sender) oder leer","laufzeit_folgen":[{"folge":"S20E9","min":43,"special":false}],"titel_de":"deutscher Titel laut Synchronkartei oder Verleih, sonst leer","zweit":[{"sender":"Name","art":"stream|pay|free","seit":"JJJJ-MM"}],"notiz":"kurz"}\n"wahrsch" ehrlich: niedrig, wenn du die Produktion nicht eindeutig findest. "zweit" leer lassen, wenn nichts belegt ist.';
   return c;
 }
 function _senderAnfrage1345(key, prompt){
   var hdr={'Content-Type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'};
-  var body={model:'claude-haiku-4-5-20251001',max_tokens:1200,messages:[{role:'user',content:prompt}],
-    tools:[{type:'web_search_20250305',name:'web_search',max_uses:3}]};
+  var _mitFolgen=/Laufzeit einzelner Folgen:/.test(prompt);   // Build 1385: nur im Jahreslauf, dann etwas mehr Suchen
+  var body={model:'claude-haiku-4-5-20251001',max_tokens:_mitFolgen?1800:1200,messages:[{role:'user',content:prompt}],
+    tools:[{type:'web_search_20250305',name:'web_search',max_uses:_mitFolgen?5:3}]};
   return fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:hdr,body:JSON.stringify(body)}).then(function(r){return r.json();});
 }
 function _zweitMischen1345(alt, neu, erst){
@@ -8352,9 +8376,16 @@ function _senderErgebnis1345(p, j, nurZweit){
   try{ var _nf=parseInt(j.folgen_mit_rolle), _st=_hatStaffel1345(p.termine[0])?_staffelVonTermin(p.termine[0]):0;
     if(_st>0 && _nf>=1 && _nf<=60){ var _g9=_g1369(); if(!_g9.nfolgen) _g9.nfolgen={}; if(!_g9.nfolgenQ) _g9.nfolgenQ={};
       var _nk=_gvlKey1380(p.termine[0])+'|S'+_st; if(!_g9.nfolgen[_nk]){ _g9.nfolgen[_nk]=_nf; _g9.nfolgenQ[_nk]='ki'; } } }catch(e){}
+  // Build 1385: Laufzeit einzelner Folgen (nur leer oder KI, plausibel gegen die Serienlaufzeit)
+  try{ var _lfA=j.laufzeit_folgen; if(_lfA && !Array.isArray(_lfA) && typeof _lfA==='object') _lfA=Object.keys(_lfA).map(function(x){ var v=_lfA[x]; return (v&&typeof v==='object')?{folge:x,min:v.min,special:v.special}:{folge:x,min:v}; });
+    if(Array.isArray(_lfA)){ var _g6=_g1369(), _gk6=_gvlKey1380(p.termine[0]);
+      _lfA.forEach(function(e){ var m6=/^S(\d+)\s*E(\d+)$/i.exec(String(e&&e.folge||'').trim()); if(!m6) return;
+        _laufFolgeSetzen1385(_g6, _gk6+'|S'+parseInt(m6[1])+'|F'+parseInt(m6[2]), e.min, 'ki', _g6.lauf[_gk6]||parseInt(j.laufzeit)||0, e.special===true); }); } }catch(e){}
   // Build 1380: Laufzeit und deutscher Titel aus jeder Antwort (auch Zweitverwertung), nur wenn leer; Herkunft "ki"
   try{ var _lz=parseInt(j.laufzeit); if(_lz>=5 && _lz<=300){ var _g7=_g1369(); if(!_g7.laufQ) _g7.laufQ={};
-    p.termine.forEach(function(t){ var gk=_gvlKey1380(t); if(gk && !_g7.lauf[gk]){ _g7.lauf[gk]=_lz; _g7.laufQ[gk]='ki'; } }); } }catch(e){}
+    var _lsp=/^(\d{1,3})\s*[-–]\s*(\d{1,3})$/.exec(String(j.laufzeit_spanne||'').trim()), _lqu=String(j.laufzeit_quelle||'').trim();   // Build 1386
+    p.termine.forEach(function(t){ var gk=_gvlKey1380(t); if(gk && !_g7.lauf[gk]){ _g7.lauf[gk]=_lz; _g7.laufQ[gk]='ki';
+      if(!_g7.laufQuelle) _g7.laufQuelle={}; if(/^https?:\/\//.test(_lqu) || _lsp) _g7.laufQuelle[gk]={quelle:/^https?:\/\//.test(_lqu)?_lqu.slice(0,200):'', von:_lsp?+_lsp[1]:null, bis:_lsp?+_lsp[2]:null, q:'ki'}; } }); } }catch(e){}
   try{ var _td=String(j.titel_de||'').trim(); if(_td && _td.length<120 && !/^(leer|unbekannt|-)$/i.test(_td)){ var _g8=_g1369(); if(!_g8.titelDe) _g8.titelDe={}; if(!_g8.titelDeQ) _g8.titelDeQ={};
     p.termine.forEach(function(t){ var gk=_gvlKey1380(t); if(gk && !_g8.titelDe[gk]){ _g8.titelDe[gk]=_td; _g8.titelDeQ[gk]='ki'; } }); } }catch(e){}
   return schreib;
@@ -8425,6 +8456,7 @@ function _senderLauf1345(){
   if(!art) return;
   S.offen={art:art, am:(S.offen&&S.offen.art===art&&S.offen.am)||heute};
   save(db);
+  window._senderArt1385=art; window._lfCache1385=null;   // Build 1385
   var wahl=_senderAuswahl1345(art);
   var liste=wahl.a.map(function(p){return [p,false];}).concat(wahl.b.map(function(p){return [p,true];}));
   if(!liste.length){ delete S.offen; save(db); return; }
@@ -13169,6 +13201,19 @@ function gvl1377Lauf(i,d){
 // 3. Die uebrigen Takes ohne Folgennummer fuellen alle Folgen des Jahres auf ein gemeinsames Niveau auf.
 // Folgen des Jahres = belegter Bereich (gezaehlte und Kopf-Folgen, mit Luecken dazwischen). Die Folgenzahl
 // der Staffel zaehlt nur, wenn es gar keine Folgennummer gibt, oder wenn sie von Hand eingetragen ist.
+// Build 1385: Laufzeit einer einzelnen Folge setzen (nur leer oder KI; nie ueber Hand). Plausibel gegen die Serienlaufzeit,
+// damit keine Sendeplatzlaenge mit Werbung (z. B. 60 statt 43) oder Tippfehler hineinkommt. Specials (lang) nur mit Kennzeichen.
+function _laufFolgeSetzen1385(g, fkey, min, Q, serie, special){
+  min=parseInt(min); if(!(min>=5 && min<=300)) return false;
+  if(!g.laufFolge) g.laufFolge={}; if(!g.laufFolgeQ) g.laufFolgeQ={};
+  var q0=g.laufFolgeQ[fkey]||(g.laufFolge[fkey]?'hand':'');
+  if(q0==='hand') return false;
+  if(q0==='import' && Q==='ki') return false;
+  if(serie>0 && !special && (min<serie*0.75 || min>serie*1.3)) return false;
+  if(serie>0 && special && (min<serie*0.3 || min>serie*3)) return false;
+  if(g.laufFolge[fkey]===min && q0===Q) return false;
+  g.laufFolge[fkey]=min; g.laufFolgeQ[fkey]=Q; return true;
+}
 function _gvlFill1384(tot, cands, menge){
   cands=cands.filter(function(c,i){ return cands.indexOf(c)===i; });
   if(!cands.length || !(menge>0)) return;
@@ -13272,6 +13317,7 @@ function gvl1377LaufFolge(i,sk,fk){
   if(v===null) return;
   v=parseInt(String(v).replace(/[^0-9]/g,''))||0;
   if(v) g.laufFolge[fkey]=v; else delete g.laufFolge[fkey];
+  if(!g.laufFolgeQ) g.laufFolgeQ={}; if(v) g.laufFolgeQ[fkey]='hand'; else delete g.laufFolgeQ[fkey];   // Build 1385
   save(db); rGVL();
 }
 function _gvlDetRender1377(){
@@ -13332,7 +13378,16 @@ function _gvlDetRender1377(){
       +(geschaetzt?'<div style="margin-top:6px;font-size:12px;color:var(--orange)">Folgenzahl aus den Dispos angenommen ('+nF+'). Bitte prüfen und oben anpassen.</div>':'')
       +(recherchiert?'<div style="margin-top:6px;font-size:12px;color:var(--ink3)">Folgenzahl recherchiert ('+nF+(_nq==='ki'?', KI':'')+'). Oben änderbar.</div>':'')
       +(fks.length?'<div style="margin-top:6px;font-size:11px;color:var(--ink3)">Folge antippen, um ihre Laufzeit einzeln einzutragen (Special).</div>':'');
-    return '<div style="margin:14px 16px 0;padding:16px 16px;background:var(--paper2);border:1px solid var(--hair);border-radius:16px">'+kopf+stp+chips+'</div>';
+    // Build 1386: Quelle der Laufzeit und Grenzfall
+    var _LQ=(g.laufQuelle||{})[k.key], _qHtml='';
+    if(_LQ){ var _dom=''; try{ _dom=_LQ.quelle?new URL(String(_LQ.quelle).split(/\s|;/)[0]).hostname.replace(/^www\./,''):''; }catch(e){ _dom=''; }
+      var _st=function(m){ return m<40?0:m<=50?1:m<=65?2:m<=84?3:m<=105?4:5; };
+      var _fehl=film?0:(vert?vListe:fks.map(function(fk){ return {n:st.folgen[fk].folge}; })).filter(function(x){ return !lf[k.key+'|'+sk+'|F'+x.n]; }).length;
+      var _grenz=_LQ.von!=null && _LQ.bis!=null && _st(_LQ.von)!==_st(_LQ.bis) && _fehl>0;
+      _qHtml='<div style="margin-top:10px;font-size:11px;color:var(--ink3);line-height:1.5">Laufzeit'+(_dom?' laut '+esc(_dom):'')+(_LQ.von!=null&&_LQ.bis!=null?(_LQ.von===_LQ.bis?' · '+_LQ.von+' Min.':' · Spanne '+_LQ.von+'–'+_LQ.bis+' Min.'):'')+(_LQ.note?' · '+esc(_LQ.note):'')+'</div>'
+        +(_grenz?'<div style="margin-top:6px;font-size:12px;color:var(--orange);line-height:1.5">Grenzfall: Die Folgen liegen zwischen '+_LQ.von+' und '+_LQ.bis+' Minuten, über einer Kategoriegrenze. Für '+_fehl+(_fehl===1?' Folge fehlt':' Folgen fehlen')+' die genaue Minutenzahl. Folge antippen und Minuten aus der Streaming-App eintragen.</div>':'');
+    }
+    return '<div style="margin:14px 16px 0;padding:16px 16px;background:var(--paper2);border:1px solid var(--hair);border-radius:16px">'+kopf+stp+_qHtml+chips+'</div>';
   }).join('');
   el.innerHTML='<div style="padding:12px 20px 0">'
     +'<button onclick="gvlDetClose1377()" style="display:inline-flex;align-items:center;gap:4px;min-height:44px;border:0;background:none;font-size:13px;color:var(--ink2);cursor:pointer;font-family:var(--sans);margin-left:-4px">‹ GVL '+k.jahr+'</button>'
@@ -17861,9 +17916,12 @@ function dl1368Lesen(text){
   var LA=j.lauf||{}, G=db.gvl1369||{}, gl=G.lauf||{}, glq=G.laufQ||{}, gt=G.titelDe||{}, gtq=G.titelDeQ||{};
   var kk=function(ti){ return String(_gvlAlias1380(ti)||ti).trim().toLowerCase(); };
   window._dl1370.lauf=[]; window._dl1370.abw=[]; window._dl1370.ersetzAn=false;
+  var LQj=j.lauf_quelle||{}, glqu=G.laufQuelle||{}; window._dl1370.lq=[];   // Build 1386
+  Object.keys(LQj).forEach(function(ti){ var o=LQj[ti]; if(!o||typeof o!=='object') return; var k=kk(ti), a=glqu[k]||{};
+    if(a.quelle!==(o.quelle||'') || a.von!==(o.von==null?null:o.von) || a.bis!==(o.bis==null?null:o.bis) || (a.note||'')!==(o.note||'')) window._dl1370.lq.push([k,{quelle:String(o.quelle||'').slice(0,300), von:o.von==null?null:+o.von, bis:o.bis==null?null:+o.bis, note:String(o.note||'').slice(0,300), q:'import'}]); });
   Object.keys(LA).forEach(function(ti){ var m=parseInt(LA[ti]), k=kk(ti); if(!(m>0)) return;
-    if(!gl[k] || glq[k]==='ki') { if(gl[k]!==m) window._dl1370.lauf.push([k,m]); }
-    else if(gl[k]!==m && glq[k]!=='hand') window._dl1370.abw.push({f:'lauf', k:k, ti:ti, alt:gl[k], neu:m});
+    if(!gl[k] || glq[k]==='ki' || (glq[k]==='import' && !(glqu[k]&&glqu[k].quelle) && LQj[ti] && LQj[ti].quelle)) { if(gl[k]!==m) window._dl1370.lauf.push([k,m]); }
+    else if(gl[k]!==m && glq[k]!=='hand' && !(glqu[k] && glqu[k].quelle && !(LQj[ti] && LQj[ti].quelle))) window._dl1370.abw.push({f:'lauf', k:k, ti:ti, alt:gl[k], neu:m});   // Build 1386: Wert mit Quelle nur durch Wert mit Quelle ersetzen
   });
   var TDf=j.titel_de||{}; window._dl1370.tde={};
   Object.keys(TDf).forEach(function(ti){ var v=String(TDf[ti]||'').trim(), k=kk(ti); if(!v) return;
@@ -17875,6 +17933,12 @@ function dl1368Lesen(text){
   Object.keys(FO).forEach(function(x){ var tl=x.split('|'), n=parseInt(FO[x]); if(tl.length<2 || !(n>0)) return; var nk=kk(tl[0])+'|'+tl[1].trim();
     if((!gnf[nk] || gnq[nk]==='ki') && gnf[nk]!==n) window._dl1370.nf.push([nk,n]); });
   var FI=j.filme||[], gfi=G.film||{}; window._dl1370.filme=FI.map(kk).filter(function(k){ return !gfi[k]; });
+  // Build 1385: Laufzeit je Folge, Feld "lauf_folge": {"Titel|S20|F9": 43} oder {"min":62,"special":true,"quelle":"..."}
+  var LFj=j.lauf_folge||{}, glf=G.laufFolge||{}, glfq=G.laufFolgeQ||{}; window._dl1370.lf=[];
+  Object.keys(LFj).forEach(function(x){ var tl=x.split('|'); if(tl.length<3) return; var v=LFj[x], o=(v&&typeof v==='object')?v:{min:v};
+    var fk=kk(tl[0])+'|'+tl[1].trim()+'|'+tl[2].trim(), q0=glfq[fk]||(glf[fk]?'hand':'');
+    if(q0==='hand' || (glf[fk]===parseInt(o.min) && q0==='import')) return;
+    window._dl1370.lf.push([fk, parseInt(o.min), !!o.special]); });
   // Titel vereinheitlichen (Datei-Feld titel_offiziell: alter Titel -> geprueft offizieller Titel)
   var TO=j.titel_offiziell||{}; window._dl1370.tit=[]; window._dl1370.titAn=true;
   Object.keys(TO).forEach(function(alt){ var neu=String(TO[alt]||'').trim(), a=String(alt).trim().toLowerCase(); if(!neu || a===neu.toLowerCase()) return;
@@ -17892,7 +17956,7 @@ function dl1368Zeigen(){
     document.body.appendChild(el);
   }
   var n=L.filter(function(x){ return x.an; }).length;
-  var nE=(window._dl1370&&window._dl1370.an)?window._dl1370.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length+((window._dl1370.lauf||[]).length)+Object.keys(window._dl1370.tde||{}).length+((window._dl1370.nf||[]).length)+((window._dl1370.filme||[]).length):0;
+  var nE=(window._dl1370&&window._dl1370.an)?window._dl1370.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length+((window._dl1370.lauf||[]).length)+Object.keys(window._dl1370.tde||{}).length+((window._dl1370.nf||[]).length)+((window._dl1370.filme||[]).length)+((window._dl1370.lf||[]).length):0;
   if(window._dl1370){ if(window._dl1370.titAn) nE+=(window._dl1370.tit||[]).length; if(window._dl1370.ersetzAn) nE+=(window._dl1370.abw||[]).length; }   // Build 1380
   var rang=function(x){ return x.abweichung?0 : (x.waehlbar&&!x.an)?1 : x.an?2 : 3; };
   var sort=L.slice().sort(function(a,b){ return rang(a)-rang(b) || String(a.e.datum||'').localeCompare(String(b.e.datum||'')); });
@@ -17900,8 +17964,8 @@ function dl1368Zeigen(){
     +'<div style="font-size:17px;font-weight:700;color:var(--ink)">Dispo-Referenz</div>'
     +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+L.length+' Dispos · '+n+' zum Übernehmen</div>'
     +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.</div>'
-    +(function(){ var E=window._dl1370; var nl=(E&&E.lauf)?E.lauf.length:0; if(!E||(!E.liste.length&&!nl)) return ''; var m=E.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length;
-        return '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.an?'checked':'')+' onchange="window._dl1370.an=this.checked;dl1368Zeigen()" style="width:18px;height:18px"> '+[m?'Sender und geschätzte Dispo-Gage für '+m+' Termine':'', nl?'Laufzeit für '+nl+' Produktionen':''].filter(Boolean).join(', ')+' eintragen</label>'; })()
+    +(function(){ var E=window._dl1370; var nl=(E&&E.lauf)?E.lauf.length:0, nlf=(E&&E.lf)?E.lf.length:0; if(!E||(!E.liste.length&&!nl&&!nlf)) return ''; var m=E.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length;
+        return '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.an?'checked':'')+' onchange="window._dl1370.an=this.checked;dl1368Zeigen()" style="width:18px;height:18px"> '+[m?'Sender und geschätzte Dispo-Gage für '+m+' Termine':'', nl?'Laufzeit für '+nl+' Produktionen':'', nlf?'Minuten für '+nlf+' Folgen':''].filter(Boolean).join(', ')+' eintragen</label>'; })()
     +(function(){ var E=window._dl1370; if(!E) return ''; var h2='';   // Build 1380
         if((E.tit||[]).length) h2+='<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.titAn?'checked':'')+' onchange="window._dl1370.titAn=this.checked;dl1368Zeigen()" style="width:18px;height:18px;flex:none"> <span>Titel für '+E.tit.length+' Produktion'+(E.tit.length===1?'':'en')+' vereinheitlichen (Kalendertitel bleibt): '+E.tit.slice(0,4).map(function(x){ return esc(x[3])+' → '+esc(x[1]); }).join(', ')+(E.tit.length>4?' …':'')+'</span></label>';
         if((E.abw||[]).length) h2+='<label style="display:flex;gap:8px;align-items:flex-start;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.ersetzAn?'checked':'')+' onchange="window._dl1370.ersetzAn=this.checked;dl1368Zeigen()" style="width:18px;height:18px;flex:none"> <span>'+E.abw.length+' abweichende ältere Werte ersetzen (eigene Einträge bleiben): '+E.abw.slice(0,4).map(function(x){ return esc(x.ti)+' '+esc(String(x.alt))+' → '+esc(String(x.neu)); }).join(', ')+(E.abw.length>4?' …':'')+'</span></label>';
@@ -17939,7 +18003,7 @@ function dl1368Uebernehmen(){
   var E=(window._dl1370&&window._dl1370.an)?window._dl1370.liste:[];
   var EL=(window._dl1370&&window._dl1370.an)?(window._dl1370.lauf||[]):[];
   var D=window._dl1370||{}, TIT=D.titAn?(D.tit||[]):[], ABW=D.ersetzAn?(D.abw||[]):[], TDE=D.an?(D.tde||{}):{};   // Build 1380
-  if(!L.length && !E.length && !EL.length && !TIT.length && !ABW.length && !Object.keys(TDE).length && !((D.nf||[]).length) && !((D.filme||[]).length)) return;
+  if(!L.length && !E.length && !EL.length && !TIT.length && !ABW.length && !Object.keys(TDE).length && !((D.nf||[]).length) && !((D.filme||[]).length) && !((D.lf||[]).length) && !((D.lq||[]).length)) return;
   pushSnapshotVorAktion();
   // Build 1379: Dispos ohne Kalendertermin bekommen einen Termin (nur Vergangenheit, App-eigen, ohne calEventId)
   var nNeu=0;
@@ -17986,11 +18050,16 @@ function dl1368Uebernehmen(){
   });
   var umz=function(k){ var al=g9.alias[k]; return al?al.toLowerCase():k; };
   Object.keys(TDE).forEach(function(k){ var k2=umz(k); if(!g9.titelDe[k2] || g9.titelDeQ[k2]==='ki'){ g9.titelDe[k2]=TDE[k]; g9.titelDeQ[k2]='import'; } });
-  EL.forEach(function(x){ var k2=umz(x[0]); if(!g9.lauf[k2] || g9.laufQ[k2]==='ki'){ g9.lauf[k2]=x[1]; g9.laufQ[k2]='import'; nL++; } });
+  EL.forEach(function(x){ var k2=umz(x[0]); if(!g9.lauf[k2] || g9.laufQ[k2]==='ki' || g9.laufQ[k2]==='import'){ g9.lauf[k2]=x[1]; g9.laufQ[k2]='import'; nL++; } });   // Build 1386: Liste ist beim Lesen gefiltert (Importwert ohne Quelle darf ersetzt werden)
   if(!g9.nfolgen) g9.nfolgen={}; if(!g9.nfolgenQ) g9.nfolgenQ={}; if(!g9.film) g9.film={};   // Build 1382
   (D.an?(D.nf||[]):[]).forEach(function(x){ var t2=x[0].split('|'), nk=umz(t2[0])+'|'+t2[1]; if(!g9.nfolgen[nk] || g9.nfolgenQ[nk]==='ki'){ g9.nfolgen[nk]=x[1]; g9.nfolgenQ[nk]='import'; nL++; } });
   (D.an?(D.filme||[]):[]).forEach(function(k){ g9.film[umz(k)]=1; nL++; });
+  // Build 1385: Laufzeit je Folge (nach den Serienlaufzeiten, damit die Plausibilitaet gegen den neuen Wert prueft)
+  var _lfPend=(D.an?(D.lf||[]):[]);
   ABW.forEach(function(x){ var k2=umz(x.k), Q=x.f==='lauf'?g9.laufQ:g9.titelDeQ; if(Q[k2]==='hand') return; g9[x.f][k2]=x.neu; Q[k2]='import'; nL++; });
+  if(D.an){ if(!g9.laufQuelle) g9.laufQuelle={}; (D.lq||[]).forEach(function(x){ var k2=umz(x[0]); var a=g9.laufQuelle[k2]; if(a && a.q==='hand') return; g9.laufQuelle[k2]=x[1]; nL++; }); }   // Build 1386
+  _lfPend.forEach(function(x){ var tl=x[0].split('|'), k2=umz(tl[0]), fk=k2+'|'+tl[1]+'|'+tl[2];
+    if(_laufFolgeSetzen1385(g9, fk, x[1], 'import', g9.lauf[k2]||0, x[2])) nL++; });
   save(db);
   logAction('dispo_referenz', (nNeu?nNeu+' neue Termine, ':'')+(nT?nT+' Titel vereinheitlicht, ':'')+(nL?nL+' Laufzeiten/Titel, ':'')+'Dispo-Referenz: '+n+' Termin'+(n===1?'':'e')+' ergänzt'+(nTitel?', '+nTitel+' Titel':'')+(nS?', '+nS+' Sender':'')+(nG?', '+nG+' Gagen geschätzt':''), {anzahl:n});
   showToast('✓ '+(n||nNeu?n+' Termine'+(nS||nG?', '+nS+' Sender, '+nG+' Gagen':'')+' ergänzt':(nL+' Werte ergänzt'))+(nT?', '+nT+' Titel vereinheitlicht':''));
