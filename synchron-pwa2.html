@@ -5780,7 +5780,9 @@ window._BETA_TESTER = (function(){
   // Build 1392: GVL-Liste: Sortierung per Tipp auf die Kopfzeile (Größte zuerst, Meiste Punkte, A–Z, Nach Studio, Nach Datum). Bei Punkte zeigt die rechte Spalte die geschätzten Punkte.
   // Build 1393: GVL-Sortierung "Serien, dann Filme" mit Zwischenueberschriften.
   // Build 1394: Offene Honorare: Nach dem Mailentwurf fragt die App "Mail verschickt?", erst dann gemahnt/nachgefragt. Gemahnte Studios warten 14 Tage oben unter "Nachgefragt · wartet".
-  if(elH) elH.textContent = '1394';
+  // Build 1395: GVL: Kalendertage ohne Dispo/Abrechnung, Takes aus Termindauer x Takes pro Stunde geschaetzt, einzeln bestaetigen (nur gvl_takes).
+  // Build 1396: Geschaetzte Kalendertage: sobald Takes aus einer Abrechnung da sind, zaehlen diese statt der Schaetzung.
+  if(elH) elH.textContent = '1396';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -13152,6 +13154,125 @@ function _gvlStaffelLabel1377(p){
   return s.join(', ');
 }
 function gvlTab1377(t){ window._gvlTab1377=t; rGVL(); }
+// ── Build 1395 (Tim 21.12.2026): Kalendertage ohne Dispo, ohne Abrechnung und ohne Takes ──
+// Nur Termine, deren Titel zu einer Produktion mit belegten Takes passt (irgendein Jahr). Rolle und
+// Staffel vom zeitlich naechsten belegten Termin bzw. Dispo derselben Produktion. Takes = Dauer x
+// Takes pro Stunde des Studios im selben Jahr (Median, ab 5 Terminen), sonst Median aller Termine des
+// Jahres, sonst 31. Backup Tim 2023: Median 31/h, Haelfte zwischen 28 und 35, FFS 24.
+// Uebernehmen schreibt nur gvl_takes (nicht takes), also keine Wirkung auf Gage und Abrechnung.
+// Gilt fuer alle Nutzer gleich, ohne KI.
+function _gvlKalMin1395(t){
+  if(!(t&&t.uhrzeit&&t.uhrzeit_bis&&/^\d\d:\d\d/.test(t.uhrzeit)&&/^\d\d:\d\d/.test(t.uhrzeit_bis))) return 0;
+  var m=(parseInt(t.uhrzeit_bis.slice(0,2))*60+parseInt(t.uhrzeit_bis.slice(3,5)))-(parseInt(t.uhrzeit.slice(0,2))*60+parseInt(t.uhrzeit.slice(3,5)));
+  return m>0?m:0;
+}
+function _gvlKalVorschlaege1395(year){
+  var yStr=String(year), heute=today();
+  var med=function(a){ if(!a.length) return 0; a=a.slice().sort(function(x,y){return x-y;}); var h=a.length>>1; return a.length%2?a[h]:(a[h-1]+a[h])/2; };
+  var links={}; ((dbv2&&dbv2.abrechnung_termin_links)||[]).forEach(function(l){ links[l.termin_id]=1; });
+  var dispoT={}, dispoDK={}; (db.dokumente||[]).forEach(function(d){ if(d.typ!=='dispo'||!d.bestaetigt) return; if(d.terminId) dispoT[d.terminId]=1; dispoDK[d.datum+'|'+String(_gvlAlias1380(d.titel)||d.titel||'').trim().toLowerCase()]=1; });
+  // Bekannte Produktionen mit Rolle/Staffel je Datum
+  var bek={};
+  var add=function(key,datum,rolle,staffel,studio){ if(!key||!datum) return; (bek[key]=bek[key]||[]).push({d:datum,r:rolle||'',s:staffel||0,st:studio||''}); };
+  var stAus=function(x){ var det=x.gvl_takes_detail; if(det&&det.length){ var f=String(det[0].folge||''); if(f.length>=3) return parseInt(f.slice(0,-2))||0; } return parseInt(x.gvl_staffel||0)||0; };
+  var rate={}, alle=[];
+  (db.termine||[]).forEach(function(t){
+    var tk=parseInt(t.gvl_takes||t.takes)||0; if(!tk||!t.datum) return;
+    add((_gvlTitel1380(t)||'').toLowerCase(), t.datum, t.rolle, stAus(t), t.studio);
+    if(t._gvlSchaetz1395 || !t.datum.startsWith(yStr)) return;
+    var m=_gvlKalMin1395(t); if(m>=10){ var r=tk/(m/60); var sk=String(t.studio||'').trim().toLowerCase(); (rate[sk]=rate[sk]||[]).push(r); alle.push(r); }
+  });
+  (db.dokumente||[]).forEach(function(d){ if(d.typ!=='dispo'||!d.bestaetigt) return; add(String(_gvlAlias1380(d.titel)||d.titel||'').trim().toLowerCase(), d.datum, d.rolle, stAus(d), d.studio); });
+  var rAlle=med(alle)||31;
+  // Titel zuordnen: erst Produktionen dieses Jahres, dann alle Jahre. Genau, ohne Klammerzusatz, dann aehnlich.
+  var P=gvlBuildData(year), A=Object.keys(P), B=Object.keys(bek);
+  var norm=function(x){ return String(x||'').toLowerCase().replace(/\([^)]*\)/g,' ').replace(/[^a-z0-9äöüß]+/g,' ').trim(); };
+  var lev=function(a,b){ var m=a.length,n=b.length,d=[],i,j; for(i=0;i<=m;i++){ d[i]=[i]; } for(j=1;j<=n;j++) d[0][j]=j;
+    for(i=1;i<=m;i++) for(j=1;j<=n;j++) d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1)); return d[m][n]; };
+  var match=function(k0){
+    var lists=[A,B];
+    for(var li=0;li<2;li++){ var Lk=lists[li];
+      if(Lk.indexOf(k0)>=0) return {key:k0, aehnlich:false};
+      var nk=norm(k0); if(nk.length<3) return null;
+      var ex=Lk.filter(function(k){ return norm(k)===nk; }); if(ex.length===1) return {key:ex[0], aehnlich:false};
+      var best=null, bs=0, zwei=false;
+      Lk.forEach(function(k){ var a=norm(k); if(a.length<4||nk.length<4) return; var r=1-lev(a,nk)/Math.max(a.length,nk.length); if(r>bs+0.001){ bs=r; best=k; zwei=false; } else if(Math.abs(r-bs)<=0.001) zwei=true; });
+      if(li===0 && best && bs>=0.8 && !zwei) return {key:best, aehnlich:true};   // aehnlich nur innerhalb des Jahres (Mortal Kombat 2023 war ein Spiel, nicht MK II)
+    }
+    return null;
+  };
+  var R=[];
+  (db.termine||[]).forEach(function(t){
+    if(!t.datum||!t.datum.startsWith(yStr)||t.datum>heute) return;
+    if(parseInt(t.gvl_takes||t.takes)||0) return;
+    if((t.gvl_takes_detail&&t.gvl_takes_detail.length)||t._dispoRef1368||t._gvlKalNein1395||links[t.id]||dispoT[t.id]) return;
+    var m=_gvlKalMin1395(t); if(m<5||m>600) return;
+    var key0=(_gvlTitel1380(t)||'').toLowerCase();
+    if(/casting|trailer|probe|regie|abholen/i.test(key0)) return;
+    if(key0===String(t.studio||'').trim().toLowerCase()) return;   // Titel ist nur der Studioname
+    var mt=match(key0); if(!mt) return;
+    var key=mt.key, L=bek[key]||[]; if(!L.length) return;
+    if(dispoDK[t.datum+'|'+key]||dispoDK[t.datum+'|'+key0]) return;   // Dispo ohne Terminbezug am selben Tag zaehlt schon
+    // naechster Eintrag mit Rolle bzw. Staffel
+    var nah=function(feld){ var b=null, bd=1e15; L.forEach(function(e){ if(!e[feld]) return; var dd=Math.abs(new Date(e.d)-new Date(t.datum))+(String(e.d).slice(0,4)===yStr?0:1e13); if(dd<bd){ bd=dd; b=e[feld]; } }); return b; };
+    var sk=String(t.studio||nah('st')||'').trim().toLowerCase();
+    var rs=(rate[sk]&&rate[sk].length>=5)?med(rate[sk]):rAlle;
+    var _pt=(P[key]&&P[key].titel)||(function(){ var tt=(db.termine||[]).find(function(x){ return (_gvlTitel1380(x)||'').toLowerCase()===key; }); return tt?_gvlTitel1380(tt):key; })();
+    R.push({id:t.id, datum:t.datum, titel:_pt, kalTitel:_gvlTitel1380(t), aehnlich:mt.aehnlich, key:key, studio:t.studio||nah('st')||'', rolle:t.rolle||nah('r')||'', staffel:nah('s')||0,
+            min:m, rate:Math.round(rs*10)/10, rateQ:(rate[sk]&&rate[sk].length>=5)?'Studio':'alle', est:Math.max(1,Math.round(m/60*rs))});
+  });
+  return R.sort(function(a,b){ return a.datum<b.datum?-1:1; });
+}
+function gvlKalOffen1395(){
+  var y=_gvlJahr(), V=_gvlKalVorschlaege1395(y);
+  var done=(db.termine||[]).filter(function(t){ return t._gvlSchaetz1395 && String(t.datum||'').startsWith(String(y)); });
+  window._gvlKalV1395={}; V.forEach(function(v){ window._gvlKalV1395[v.id]=v; });
+  var old=document.getElementById('gvlkal-ov'); if(old) old.remove();
+  var ov=document.createElement('div'); ov.id='gvlkal-ov';
+  ov.style.cssText='position:fixed;inset:0;z-index:9000;background:var(--paper);overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 30px)';
+  var h='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><div style="font-family:var(--serif);font-size:24px">Kalendertage '+y+'</div>'
+    +'<button onclick="document.getElementById(\'gvlkal-ov\').remove();rGVL()" style="border:1px solid var(--hair);background:#fff;border-radius:10px;padding:8px 14px;font-size:13px;font-family:var(--sans)">Fertig</button></div>'
+    +'<div style="font-size:12px;color:var(--ink3);line-height:1.45;margin-bottom:12px">Termine ohne Dispo, ohne Abrechnung und ohne Takes, deren Titel zu einer deiner Produktionen passt. Takes = Termindauer × Takes pro Stunde. Eine Gutschrift mit echten Takes geht immer vor. Übernommen wird nur für die GVL, nicht für Gage oder Abrechnung.</div>';
+  if(!V.length) h+='<div style="padding:24px 0;text-align:center;color:var(--ink3);font-size:13px">Keine offenen Kalendertage.</div>';
+  V.forEach(function(v){
+    h+='<div style="border-top:1px solid var(--hair);padding:12px 0">'
+      +'<div style="display:flex;justify-content:space-between;gap:8px"><div style="min-width:0"><div style="font-size:15px;font-weight:600">'+esc(v.titel)+'</div>'
+      +(v.kalTitel&&v.kalTitel.toLowerCase()!==String(v.titel).toLowerCase()?'<div style="font-size:12px;color:'+(v.aehnlich?'var(--orange)':'var(--ink3)')+'">Im Kalender: „'+esc(v.kalTitel)+'“'+(v.aehnlich?' · ähnlicher Titel, bitte prüfen':'')+'</div>':'')
+      +'<div style="font-size:12px;color:var(--ink3);margin-top:2px">'+fd(v.datum)+' · '+esc(v.studio||'Studio?')+' · '+(v.rolle?esc(v.rolle):'Rolle?')+(v.staffel?' · S'+v.staffel:'')+'</div>'
+      +'<div style="font-size:12px;color:var(--ink3)">'+Math.floor(v.min/60)+':'+String(v.min%60).padStart(2,'0')+' Std. × '+String(v.rate).replace('.',',')+' Takes/Std. ('+(v.rateQ==='Studio'?'Studio':'alle Studios')+')</div></div>'
+      +'<input id="gk-'+v.id+'" type="number" inputmode="numeric" value="'+v.est+'" style="width:64px;height:40px;border:1px solid var(--hair);border-radius:9px;text-align:center;font-size:16px;font-family:var(--sans)"></div>'
+      +'<div style="display:flex;gap:8px;margin-top:8px"><div onclick="gvlKalJa1395(\''+v.id+'\')" style="flex:1;padding:9px;border:1px solid var(--accent);border-radius:9px;text-align:center;font-size:13px;font-weight:600;color:var(--accent);background:#fff;cursor:pointer">✓ Übernehmen</div>'
+      +'<div onclick="gvlKalNein1395(\''+v.id+'\')" style="flex:none;padding:9px 14px;border:1px solid var(--hair);border-radius:9px;font-size:13px;color:var(--ink3);background:#fff;cursor:pointer">Kein Synchron</div></div></div>';
+  });
+  if(done.length){
+    h+='<div style="margin-top:18px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)">Übernommen · '+done.length+'</div>';
+    done.sort(function(a,b){ return a.datum<b.datum?-1:1; }).forEach(function(t){
+      var _e96=parseInt(t.takes_abgerechnet)||parseInt(t.takes)||0;
+      h+='<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--hair);padding:10px 0;font-size:13px"><div>'+fd(t.datum)+' · '+esc(_gvlTitel1380(t))+' · '+(_e96?(_e96+' Takes laut Abrechnung (geschätzt '+esc(String(t.gvl_takes))+')'):(esc(String(t.gvl_takes))+' Takes geschätzt'))+'</div>'
+        +'<span onclick="gvlKalZurueck1395(\''+t.id+'\')" style="font-size:12px;color:var(--ink3);text-decoration:underline;cursor:pointer">zurücknehmen</span></div>';
+    });
+  }
+  var nein=(db.termine||[]).filter(function(t){ return t._gvlKalNein1395 && String(t.datum||'').startsWith(String(y)); });
+  if(nein.length) h+='<div style="margin-top:14px;font-size:12px;color:var(--ink3)">'+nein.length+' als „kein Synchron“ ausgeblendet · <span onclick="gvlKalNeinZurueck1395()" style="text-decoration:underline;cursor:pointer">wieder zeigen</span></div>';
+  ov.innerHTML=h; document.body.appendChild(ov);
+}
+function gvlKalJa1395(id){
+  var v=(window._gvlKalV1395||{})[id], t=(db.termine||[]).find(function(x){ return x.id===id; }); if(!v||!t) return;
+  var el=document.getElementById('gk-'+id), n=parseInt(el&&el.value)||0; if(n<=0){ showToast('Takes eintragen'); return; }
+  t.gvl_takes=n; t._gvlSchaetz1395={min:v.min, rate:v.rate, am:today()};
+  if((_gvlTitel1380(t)||'').toLowerCase()!==v.key){ t._gvlSchaetz1395.titelAlt=(t.gvl_titel===undefined?null:t.gvl_titel); t.gvl_titel=v.titel; }   // gleiche Produktion wie in der GVL-Liste
+  if(!t.rolle && v.rolle){ t.rolle=v.rolle; t._gvlSchaetz1395.rolle=1; }
+  if(!t.gvl_staffel && v.staffel){ t.gvl_staffel=String(v.staffel); t._gvlSchaetz1395.staffel=1; }
+  save(db); showToast('✓ '+fd(t.datum)+' · '+n+' Takes geschätzt übernommen'); gvlKalOffen1395();
+}
+function gvlKalNein1395(id){ var t=(db.termine||[]).find(function(x){ return x.id===id; }); if(!t) return; t._gvlKalNein1395=1; save(db); gvlKalOffen1395(); }
+function gvlKalNeinZurueck1395(){ var y=String(_gvlJahr()); (db.termine||[]).forEach(function(t){ if(t._gvlKalNein1395&&String(t.datum||'').startsWith(y)) delete t._gvlKalNein1395; }); save(db); gvlKalOffen1395(); }
+function gvlKalZurueck1395(id){
+  var t=(db.termine||[]).find(function(x){ return x.id===id; }); if(!t||!t._gvlSchaetz1395) return;
+  if(t._gvlSchaetz1395.rolle) delete t.rolle; if(t._gvlSchaetz1395.staffel) delete t.gvl_staffel;
+  if('titelAlt' in t._gvlSchaetz1395){ if(t._gvlSchaetz1395.titelAlt===null) delete t.gvl_titel; else t.gvl_titel=t._gvlSchaetz1395.titelAlt; }
+  delete t.gvl_takes; delete t._gvlSchaetz1395; save(db); gvlKalOffen1395();
+}
 var _GVL_SORT1392={takes:['Größte zuerst'], art:['Serien, dann Filme'], punkte:['Meiste Punkte'], az:['A–Z'], studio:['Nach Studio'], datum:['Nach Datum']};
 function _gvlSort1392(){ var s=(db.gvlSort1392||'takes'); return _GVL_SORT1392[s]?s:'takes'; }
 function gvlSortWeiter1392(){
@@ -13187,6 +13308,15 @@ function rGVL(){
   if(!keys.length){
     list.innerHTML=h+'<div style="text-align:center;padding:48px 24px;color:var(--ink3);font-size:13px">Für '+y+' gibt es keine Aufnahmetage mit Takes.</div>';
     return;
+  }
+  // Build 1395: Kalendertage ohne Dispo und Abrechnung, Takes aus der Dauer geschaetzt
+  var _kv1395=[]; try{ _kv1395=_gvlKalVorschlaege1395(y); }catch(e){ console.warn('1395',e); }
+  if(_kv1395.length){
+    var _kvT=_kv1395.reduce(function(a,v){ return a+v.est; },0);
+    h+='<div onclick="gvlKalOffen1395()" style="margin:0 16px 12px;padding:12px 14px;background:var(--paper2);border:1px solid var(--hair);border-radius:14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px">'
+      +'<div><div style="font-size:13px;font-weight:600;color:var(--ink)">'+_kv1395.length+' Kalendertag'+(_kv1395.length===1?'':'e')+' ohne Dispo und Abrechnung</div>'
+      +'<div style="font-size:12px;color:var(--ink3);margin-top:2px">Rund '+_gvlFmt1377(_kvT)+' Takes, aus der Termindauer geschätzt · prüfen</div></div>'
+      +'<span style="color:var(--ink4);font-size:16px">›</span></div>';
   }
   // Fortschritt
   var pct=Math.round(n.gemeldet/keys.length*100);
@@ -13227,7 +13357,7 @@ function rGVL(){
     var _trenn='';
     if(sort==='art'){ var _f=istFilm(z.k)?'Filme':'Serien'; if(_f!==_artVor1393){ _artVor1393=_f; var _nA=zeilen.filter(function(x){ return (istFilm(x.k)?'Filme':'Serien')===_f; }).length; _trenn='<div style="padding:14px 4px 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)">'+_f+' · '+_nA+'</div>'; } }
     var dot=s==='gemeldet'?'background:var(--accent)':s==='fehlt'?'background:var(--warm)':'border:1.5px solid var(--ink4);box-sizing:border-box';
-    var meta=[p.studio, p.rolle, _gvlStaffelLabel1377(p), p.sender].filter(Boolean).join(' · ');
+    var meta=[p.studio, p.rolle, _gvlStaffelLabel1377(p), p.sender, p.geschaetzt?(p.geschaetzt+' geschätzt'):''].filter(Boolean).join(' · ');
     return _trenn+'<button onclick="gvlDetail1377('+z.i+')" style="display:flex;width:100%;text-align:left;align-items:center;gap:12px;min-height:60px;border:0;border-top:1px solid var(--hair);background:none;padding:6px 4px;cursor:pointer;font-family:var(--sans);color:var(--ink)">'
       +'<span style="width:8px;height:8px;border-radius:50%;flex:none;'+dot+'" aria-hidden="true"></span>'
       +'<span style="flex:1;min-width:0"><span style="display:block;'+serif+';font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(p.titel)+'</span>'
@@ -13678,6 +13808,9 @@ function gvlBuildData(year){
     });
     if(hatDispoDok) return;
     var takes=parseInt(t.gvl_takes||t.takes)||0;
+    // Build 1396: Kommt nach der Schaetzung eine Abrechnung mit echten Takes, gelten die echten.
+    var _echt1396=t._gvlSchaetz1395 ? (parseInt(t.takes_abgerechnet)||parseInt(t.takes)||0) : 0;
+    if(_echt1396>0) takes=_echt1396;
     if(!takes) return;
     var key=(_gvlTitel1380(t)||'Unbekannt').toLowerCase();   // Build 1368: gvl_titel aus Dispo-Referenz; 1380: Alias
     if(!prods[key]) prods[key]={
@@ -13687,6 +13820,7 @@ function gvlBuildData(year){
     };
     var p=prods[key];
     p.termine_count++;
+    if(t._gvlSchaetz1395 && !_echt1396) p.geschaetzt=(p.geschaetzt||0)+takes;   // Build 1395: Takes aus der Termindauer geschaetzt
     if(t._dispoRef1368) p.refCount=(p.refCount||0)+1;   // Build 1369
     if(t.sender && !p.sender) p.sender=t.sender;   // Build 1377
     if(t.rolle&&!p.rolle) p.rolle=t.rolle;
