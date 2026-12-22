@@ -5857,7 +5857,7 @@ window._BETA_TESTER = (function(){
   // Build 1401: Zwei Termine am selben Tag im selben Studio, Titel hilft nicht weiter (im Kalender steht nur das Studio): Uhrzeit, Takes und Rolle entscheiden, sonst fragt die App statt zu raten.
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
-  if(elH) elH.textContent = '1410';
+  if(elH) elH.textContent = '1411';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -18284,6 +18284,10 @@ function dl1368Lesen(text){
     var x={e:e, t:t, an:false, status:'', farbe:'var(--ink3)', waehlbar:false, abweichung:false, neu:(!t && !!e.neu_termin && !!e.datum && e.takes!=null && e.gvl!==false)};
     var hatTk = t && t.takes!=null && String(t.takes).trim()!=='';
     if(e.gvl===false){ x.status='nicht für die GVL'+(e.hinweis?' · '+e.hinweis:''); }
+    // Build 1411: geschaetzte Takes (Kalenderdauer) durch die Takes der Abrechnung ersetzen. Nur wenn im Termin noch genau die Schaetzung steht (Feld ersetzt).
+    else if(t && e.aus_abrechnung && e.ersetzt!=null && e.takes!=null && !t._abrRef1411 && parseInt(t.takes)===e.ersetzt){
+      x.ersetzen=true; x.waehlbar=true; x.an=!!e.vorwahl; x.farbe='var(--accent)';
+      x.status=e.ersetzt===e.takes ? 'Abrechnung bestätigt die Schätzung' : 'Abrechnung statt Schätzung: '+e.ersetzt+' → '+e.takes+' Takes'; }
     else if(t && t._dispoRef1368){ x.status='schon übernommen';
       // Build 1384: Folgen aus der Dispo nachtragen, wenn sie im Termin fehlen (nur bei gleicher Takezahl, nichts wird ersetzt)
       var _ohneDet=!t.gvl_takes_detail || !t.gvl_takes_detail.length;
@@ -18365,7 +18369,7 @@ function dl1368Zeigen(){
   var h='<div style="padding:14px 16px 10px;border-bottom:1px solid var(--hair)">'
     +'<div style="font-size:17px;font-weight:700;color:var(--ink)">Dispo-Referenz</div>'
     +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+L.length+' Dispos · '+n+' zum Übernehmen</div>'
-    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.</div>'
+    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">Nur leere Felder werden gefüllt, Schätzungen durch Abrechnungen ersetzt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.</div>'
     +(function(){ var E=window._dl1370; var nl=(E&&E.lauf)?E.lauf.length:0, nlf=(E&&E.lf)?E.lf.length:0; if(!E||(!E.liste.length&&!nl&&!nlf)) return ''; var m=E.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length;
         return '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.an?'checked':'')+' onchange="window._dl1370.an=this.checked;dl1368Zeigen()" style="width:18px;height:18px"> '+[m?'Sender und geschätzte Dispo-Gage für '+m+' Termine':'', nl?'Laufzeit für '+nl+' Produktionen':'', nlf?'Minuten für '+nlf+' Folgen':''].filter(Boolean).join(', ')+' eintragen</label>'; })()
     +(function(){ var E=window._dl1370; if(!E) return ''; var h2='';   // Build 1380
@@ -18421,6 +18425,8 @@ function dl1368Uebernehmen(){
   var n=0, nTitel=0;
   L.forEach(function(x){
     var t=x.t, e=x.e, geaendert=false;
+    if(x.ersetzen && parseInt(t.takes)===e.ersetzt){ t.takes=String(e.takes); if(t.gvl_takes_detail) delete t.gvl_takes_detail; geaendert=true; }   // Build 1411
+    if(e.aus_abrechnung){ t._abrRef1411={nr:e.beleg_nr||'', foto:e.foto||'', takes:e.takes, am:today()}; geaendert=true; }
     if(t.takes==null || String(t.takes).trim()===''){ t.takes=String(e.takes); geaendert=true; }
     if((!t.gvl_takes_detail || !t.gvl_takes_detail.length) && e.detail && e.detail.length){
       t.gvl_takes_detail=e.detail.map(function(c){ return {folge:c.folge, takes:c.takes}; }); geaendert=true;
