@@ -5857,7 +5857,7 @@ window._BETA_TESTER = (function(){
   // Build 1401: Zwei Termine am selben Tag im selben Studio, Titel hilft nicht weiter (im Kalender steht nur das Studio): Uhrzeit, Takes und Rolle entscheiden, sonst fragt die App statt zu raten.
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
-  if(elH) elH.textContent = '1411';
+  if(elH) elH.textContent = '1413';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -13450,6 +13450,10 @@ function rGVL(){
       +'<div><div style="font-size:13px;font-weight:600;color:var(--ink)">'+_kv1395.length+' Kalendertag'+(_kv1395.length===1?'':'e')+' ohne Dispo und Abrechnung</div>'
       +'<div style="font-size:12px;color:var(--ink3);margin-top:2px">Rund '+_gvlFmt1377(_kvT)+' Takes, aus der Termindauer geschätzt · prüfen</div></div>'
       +'<span style="color:var(--ink4);font-size:16px">›</span></div>';
+  } else {
+    // Build 1413 (Tim 23.12.2026): War der letzte Kalendertag entschieden, verschwand der Eingang zur Liste und damit auch „zurücknehmen“.
+    var _kd1413=(db.termine||[]).filter(function(t){ return (t._gvlSchaetz1395||t._gvlKalNein1395) && String(t.datum||'').startsWith(String(y)); }).length;
+    if(_kd1413) h+='<div onclick="gvlKalOffen1395()" style="margin:0 16px 12px;padding:0 2px;font-size:12px;color:var(--ink3);cursor:pointer">'+_kd1413+' Kalendertag'+(_kd1413===1?'':'e')+' ohne Beleg entschieden · <span style="text-decoration:underline">ansehen</span></div>';
   }
   // Fortschritt
   var pct=Math.round(n.gemeldet/keys.length*100);
@@ -16780,6 +16784,7 @@ function undoAction(actionId){
           if(dbv2 && dbv2.zahlungsgruppen) dbv2.zahlungsgruppen=dbv2.zahlungsgruppen.filter(function(g){return g.id!==gid;});
         });
         (_mud.before||[]).forEach(function(b){
+          if(b.zg1412){ if(!dbv2.zahlungsgruppen.some(function(g){return g.id===b.zg1412.id;})) dbv2.zahlungsgruppen.push(b.zg1412); return; }   // Build 1412: ersetzte Handbuchung zurueck
           var abx=(dbv2.abrechnungen||[]).find(function(x){return x.id===b.id;});
           if(abx){
             if(b.zd==null)   delete abx.zahlungs_datum;    else abx.zahlungs_datum=b.zd;
@@ -34767,7 +34772,28 @@ function _mev6EingangId(e){ return e.zahlungsId || e.id || ((e.datum||'')+'|'+(e
 function _mev6IstGeschrieben(e){
   if(typeof dbv2==='undefined' || !dbv2.zahlungsgruppen) return false;
   var id=_mev6EingangId(e);
-  return dbv2.zahlungsgruppen.some(function(g){ return g.eingang_id===id; });
+  return dbv2.zahlungsgruppen.some(function(g){ return g.eingang_id===id; }) || _vonHandGebucht1412(e);
+}
+// Build 1412 (Tim 23.12.2026): Von Hand als bezahlt gebucht (_bezahltJa1362), spaeter kommt derselbe Eingang ueber den
+// Kontoauszug. Gleicher Tag, gleicher Betrag und die Belegnummer im Verwendungszweck: schon gebucht, nicht mehr offen.
+function _istHand1412(g){ return !!g && g.quelle==='manuell1362' && String(g.eingang_id||'').indexOf('manuell|')===0; }
+function _vonHandGebucht1412(e){
+  if(!e) return false;
+  var betr=parseFloat(e.betrag)||0, vz=null;
+  return (dbv2.zahlungsgruppen||[]).some(function(g){
+    if(!_istHand1412(g) || g.valuta!==e.datum || Math.abs((parseFloat(g.betrag)||0)-betr)>0.005) return false;
+    if(vz===null) vz=String(e.nachricht||'').replace(/\s+/g,'');
+    if(!/\d\/\d{4}/.test(vz)){   // keine Belegnummer im Zweck: dann muss der Absender passen
+      var x1=_bkNorm(g.gegenpartei).slice(0,10), x2=_bkNorm(e.gegenpartei).slice(0,10);
+      if(x1.length>2 && x2.length>2 && (x1.indexOf(x2)===0 || x2.indexOf(x1)===0)) return true;
+    }
+    return (g.beleg_ids||[]).some(function(bid){
+      var ab=(dbv2.abrechnungen||[]).find(function(x){ return x.id===bid; }), nr=ab?String(ab.beleg_nr||'').replace(/\s+/g,''):'';
+      if(nr.length<4) return false;
+      for(var i=vz.indexOf(nr); i>=0; i=vz.indexOf(nr,i+1)) if(!/\d/.test(vz.charAt(i-1)) && !/\d/.test(vz.charAt(i+nr.length))) return true;
+      return false;
+    });
+  });
 }
 function _mev6Schreibbar(r){
   return typeof r.konfidenz==='number' && r.konfidenz>=90 && r.belege && r.belege.length>0;
@@ -34780,14 +34806,24 @@ function _mev6PersistOne(r){
   var valuta=e.datum;                       // = Valutadatum (Geldeingang) = Ist-Steuer-Anker
   var grpId='zg_'+uid();
   var before=[];
+  // Build 1412: Buchung von Hand zum selben Geld ersetzen statt eine zweite daneben zu haengen (Datum der Bank gilt).
+  var belege=r.belege.slice(), hat=function(id){ return belege.some(function(a){ return a.id===id; }); };
+  dbv2.zahlungsgruppen=dbv2.zahlungsgruppen.filter(function(g){
+    if(!_istHand1412(g) || !(g.beleg_ids||[]).length) return true;
+    var alle=g.beleg_ids.every(hat), gleich=g.beleg_ids.some(hat) && Math.abs((parseFloat(g.betrag)||0)-(parseFloat(e.betrag)||0))<=0.005;
+    if(!alle && !gleich) return true;
+    before.push({zg1412:g});
+    g.beleg_ids.forEach(function(id){ if(!hat(id)){ var x=(dbv2.abrechnungen||[]).find(function(a){ return a.id===id; }); if(x) belege.push(x); } });   // Storno einer Korrektur mitnehmen
+    return false;
+  });
   dbv2.zahlungsgruppen.push({
     id:grpId, eingang_id:_mev6EingangId(e), valuta:valuta,
     betrag:parseFloat(e.betrag)||0, gegenpartei:e.gegenpartei||'',
     match_typ:r.typ, konfidenz:r.konfidenz,
-    beleg_ids:r.belege.map(function(a){return a.id;}),
+    beleg_ids:belege.map(function(a){return a.id;}),
     erstellt:new Date().toISOString(), quelle:'mev6'
   });
-  r.belege.forEach(function(ab){
+  belege.forEach(function(ab){
     before.push({ id:ab.id,
       zd:(ab.zahlungs_datum!=null?ab.zahlungs_datum:null),
       zgid:(ab.zahlungsgruppe_id!=null?ab.zahlungsgruppe_id:null),
@@ -35311,6 +35347,8 @@ function _mev6FremdVerankert1329(ab, e){
   var eid = _mev6EingangId(e);
   if(ab.zahlungsgruppe_id){
     var g = (dbv2.zahlungsgruppen||[]).find(function(x){ return x.id===ab.zahlungsgruppe_id; });
+    // Build 1412: Von Hand gebucht, gleicher Betrag, hoechstens 5 Tage daneben: dasselbe Geld, also nicht fremd.
+    if(_istHand1412(g) && e && Math.abs((parseFloat(g.betrag)||0)-(parseFloat(e.betrag)||0))<=0.005 && Math.abs(new Date(g.valuta)-new Date(e.datum))<=5*86400000) return false;
     if(g) return g.eingang_id !== eid;
   }
   return false;
