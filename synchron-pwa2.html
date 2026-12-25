@@ -1791,6 +1791,8 @@ select.sheet-input{padding-right:28px}
 <div class="toast" id="toast"></div>
 
 <script>
+// Build 907 (Team-Audit #4): Globaler Fehler-Fänger — zeigt Laufzeitfehler sichtbar
+// als Banner statt still zu scheitern ("nichts passiert beim Tippen").
 window.addEventListener('error', function(ev){
   try{
     if(!document.body) return;
@@ -1804,15 +1806,25 @@ window.addEventListener('error', function(ev){
       +'<b>\u26A0 Fehler:</b> '+String(m).replace(/</g,'&lt;').slice(0,180);
   }catch(e){}
 });
+// Build 907 (Team-Audit #1): Persistenten Speicher anfordern — reduziert das Risiko,
+// dass iOS/Safari den lokalen Datenbestand bei Speicherdruck/Inaktivität löscht.
 try{ if(navigator.storage && navigator.storage.persist){ navigator.storage.persist(); } }catch(e){}
 
 
 
 const DBK='synchron_v4';
 
+// ── UTILS ─────────────────────────────────────────────────────
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2);}
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+// Build 1293: Text als JS-String in einem onclick-Attribut ('...'). esc() allein reicht dort nicht, weil es das
+// Apostroph nicht anfasst: "Woman's Hell" beendet den String, der Knopf wirft einen Syntaxfehler, und ein
+// praeparierter Titel koennte beim Antippen Code ausfuehren. Erst JS-maskieren, dann HTML-maskieren.
 function _escJsAttr1293(s){ return esc(String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,'\\n')); }
+// Build 795: PII-frei. Liefert den User-Namen zur Laufzeit aus dem Profil.
+// Wird in KI-Prompts und PDF-Templates eingesetzt — so steht im Code-Quelltext
+// kein konkreter Personenname mehr. Fallback ist generisch, damit Prompts auch
+// vor dem Profil-Setup nicht hart fehlschlagen (KI wird schlechter erkennen).
 function _getUserName(){
   try {
     if(typeof db !== 'undefined' && db && db.profil && db.profil.name){
@@ -1854,6 +1866,7 @@ function setKey(k){
   _memKey=k;
   try{localStorage.setItem("anthropic_api_key",k);}catch(e){}
 }
+// ── DB ────────────────────────────────────────────────────────
 function ddb(){
   return{
     termine:[],
@@ -1866,6 +1879,11 @@ function ddb(){
     _calImported:[]
   };
 }
+// Build 1086 (Audit Befund 5): load() lieferte bei defektem JSON stillschweigend eine
+// leere Datenbank zurueck — der naechste save() haette den Altbestand endgueltig
+// ueberschrieben. Jetzt wird der Rohtext vorher unter einem Rettungs-Key gesichert,
+// ein Merker gesetzt und der Nutzer beim Start gewarnt. Nichts wird automatisch
+// repariert: der Rohtext bleibt unangetastet, damit er auswertbar ist.
 var _dbLadeFehler = null;
 function load(){
   var raw=null;
@@ -1878,6 +1896,7 @@ function load(){
   }catch(e){
     _dbLadeFehler='Datenbank war nicht lesbar (JSON defekt)';
   }
+  // Rettungskopie anlegen — niemals eine bestehende ueberschreiben
   try{
     var key='synchron_rettung_'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
     if(!localStorage.getItem(key)) localStorage.setItem(key, raw);
@@ -1887,6 +1906,9 @@ function load(){
   }
   return ddb();
 }
+// Build 1088 (Audit Befund 2): Dauerhafter Hinweisbalken fuer Faelle, die ein Toast nicht
+// abdeckt — er verschwindet nach Sekunden, waehrend der Zustand bestehen bleibt.
+// Gleiche id => stapelt sich nicht, auch wenn save() mehrfach hintereinander scheitert.
 function _kritischerHinweis(titel, text){
   try{
     var alt=document.getElementById('krit-hinweis'); if(alt) alt.remove();
@@ -1901,6 +1923,8 @@ function _kritischerHinweis(titel, text){
   }catch(e){ try{ alert(titel+'\n\n'+text); }catch(_){} }
 }
 function save(d){
+  // dataURLs unbestaetigter Docs NIE in localStorage schreiben — nur im Memory halten
+  // Verhindert localStorage-Ueberlauf der Bilder killt bevor sie analysiert wurden
   var slim = JSON.parse(JSON.stringify(d));
   if(slim.dokumente) slim.dokumente.forEach(function(dok){
     if(!dok.bestaetigt && dok.dataURL) dok.dataURL = null;
@@ -1910,6 +1934,7 @@ function save(d){
   try {
     localStorage.setItem(DBK, JSON.stringify(slim));
   } catch(e) {
+    // Immer noch voll (viele thumbs etc.) — thumbs auch strippen
     try {
       if(slim.dokumente) slim.dokumente.forEach(function(dok){
         if(dok.dataURL) dok.dataURL = null;
@@ -1918,6 +1943,9 @@ function save(d){
       localStorage.setItem(DBK, JSON.stringify(slim));
       showToast('\u26a0 Speicher fast voll — bitte alte Dokumente löschen');
     } catch(e2) {
+      // Build 1088 (Audit Befund 2): Hier ist NICHTS gespeichert worden. Vorher stand an
+      // dieser Stelle nur ein Toast, danach lief save() normal weiter — der Nutzer konnte
+      // stundenlang weiterarbeiten, ohne zu merken, dass nichts ankommt.
       window._saveFehlgeschlagen = new Date().toISOString();
       _kritischerHinweis('\u274c Speicher voll — Änderung wurde NICHT gespeichert',
         'Alles seit dem letzten erfolgreichen Speichern geht verloren, wenn du die App schließt. '
@@ -1926,8 +1954,16 @@ function save(d){
       showToast('\u274c Speicher voll! Nichts gespeichert.');
     }
   }
+  // ── Build 735: V2-SYNC-WÄCHTER (symmetrisch) ────────────────────
+  // Garantie: dbv2 spiegelt EXAKT die bestätigten Abrechn-Dokumente.
+  // Läuft bei jedem save(d). Drei Operationen:
+  //   (1) Bestätigte Abrechn-Docs OHNE v2-Eintrag → neu konsolidieren
+  //   (2) v2-Einträge zu nicht-mehr-existenten / nicht-bestätigten / nicht-Abrechn-
+  //       Docs → entfernen (Geister-Cleanup nach Löschen, Storno, Ablehnen)
+  //   (3) Junctions zu nicht-mehr-existierenden Terminen oder Abrechnungen → entfernen
   try {
     if(d && d.dokumente && dbv2){
+      // (1) Erstellen
       var v2Existiert = {};
       (dbv2.abrechnungen || []).forEach(function(v){
         if(v.pdf_datei_id) v2Existiert[v.pdf_datei_id] = true;
@@ -1937,14 +1973,26 @@ function save(d){
         if(dok.typ !== 'abrechn' && dok.typ !== 'monats_abrechn') return;
         if(v2Existiert[dok.id]) return;
         if(typeof _konsolidiereDokumentNachV2 !== 'function') return;
+        // Build 743: Sync-Wächter Stufe 1 mit verbessertem Logging.
+        // Wenn _konsolidiereDokumentNachV2 hier still scheitert, bleibt das Doc
+        // ohne v2-Eintrag — User merkt es nur im Jahresabschluss. Daher: jeden
+        // Erfolg + Fehler explizit loggen, damit künftige Probleme im Browser-
+        // Console sichtbar werden.
         try {
           var syncRes = _konsolidiereDokumentNachV2(dok.id);
           if(syncRes && syncRes.ok){
             console.log('[v2-waechter create] OK '+dok.id+' beleg='+(dok.gutschrift_nr||'?')
               +' erstellt='+(syncRes.erstellt||0)+' lnks='+(syncRes.linksErstellt||0));
+            // Build 1091 (Audit Befund 4): frueherer Fehlschlag jetzt geheilt -> Merker
+            // loeschen, damit eine SPAETERE Stoerung wieder gemeldet wird.
             if(dok._v2FehlerGemeldet) delete dok._v2FehlerGemeldet;
           } else if(syncRes){
             console.warn('[v2-waechter create] FEHL '+dok.id+' grund='+(syncRes.grund||'?'));
+            // Build 1091 (Audit Befund 4): Auf dem iPhone gibt es keine Console — ein
+            // bestaetigtes Dokument ohne dbv2-Eintrag fehlte bisher STILL in USt-VA und
+            // Jahresabschluss ("User merkt es nur im Jahresabschluss"). Jetzt einmalig
+            // pro Dokument ein sichtbarer Hinweis; der Waechter laeuft bei jedem save,
+            // ohne Merker wuerde der Toast dauerfeuern.
             if(!dok._v2FehlerGemeldet){
               dok._v2FehlerGemeldet = true;
               try{ showToast('\u26a0 Beleg NICHT verbucht: '+(dok.dateiname||dok.gutschrift_nr||dok.id)+' — '+(syncRes.grund||'unbekannt')); }catch(_t){}
@@ -1959,6 +2007,11 @@ function save(d){
         }
       });
 
+      // (2) Geister entfernen — v2-Einträge ohne gültiges Abrechn-Doc
+      // Build 740: PDF-Löschung ist KEIN Grund mehr für v2-Cleanup.
+      // Steuerrelevante Daten leben in dbv2 — PDF-Datei ist nur Quelle, nicht
+      // Voraussetzung für die Datenintegrität. Nur echte Inkonsistenzen (Doc
+      // explizit entbestätigt oder Typ auf was anderes geändert) räumen v2.
       var docById = {};
       d.dokumente.forEach(function(dok){ docById[dok.id] = dok; });
       var v2VorherLen = (dbv2.abrechnungen||[]).length;
@@ -1967,6 +2020,7 @@ function save(d){
         if(!v.pdf_datei_id) return true; // manuell angelegte v2-Einträge nicht anfassen
         var dok = docById[v.pdf_datei_id];
         if(!dok){
+          // Doc gelöscht → v2-Eintrag bleibt! Daten sind eingepflegt, PDF ist nur Quelle.
           return true;
         }
         if(!dok.bestaetigt){ weggefallenAbIds.push(v.id); return false; } // entbestätigt
@@ -1976,12 +2030,14 @@ function save(d){
         return true;
       });
       if(weggefallenAbIds.length){
+        // Junctions zu entfallenen Abrechnungen mitlöschen
         dbv2.abrechnung_termin_links = (dbv2.abrechnung_termin_links||[]).filter(function(l){
           return weggefallenAbIds.indexOf(l.abrechnung_id) < 0;
         });
         console.log('[v2-waechter cleanup] '+weggefallenAbIds.length+' Geister-v2 entfernt');
       }
 
+      // (3) Verwaiste Junctions: zu nicht-mehr-existenten Terminen oder Abrechnungen
       var v2AbIds = {};
       (dbv2.abrechnungen||[]).forEach(function(v){ v2AbIds[v.id] = true; });
       var terminIds = {};
@@ -1990,6 +2046,7 @@ function save(d){
       dbv2.abrechnung_termin_links = (dbv2.abrechnung_termin_links||[]).filter(function(l){
         return v2AbIds[l.abrechnung_id] && terminIds[l.termin_id];
       });
+      // saveV2 nur wenn was geändert
       if(weggefallenAbIds.length
          || lnkVorherLen !== (dbv2.abrechnung_termin_links||[]).length
          || v2VorherLen !== (dbv2.abrechnungen||[]).length){
@@ -2001,6 +2058,10 @@ function save(d){
   }
 }
 
+// ── DATURL-SCHUTZ: immer diese Funktion verwenden, niemals direkt dok.dataURL=null setzen ──
+// Prueft ob ein Geschwister-Split-Dok das dataURL noch braucht, bevor es geloescht wird.
+// splitSafe=true  → nur loeschen wenn kein unbestaedigtes Geschwister mehr existiert (Standard)
+// splitSafe=false → sofort loeschen (z.B. Storno, Speicher-Notfall)
 function _releaseDokDataURL(dok, splitSafe){
   if(!dok) return;
   if(splitSafe !== false){
@@ -2009,6 +2070,7 @@ function _releaseDokDataURL(dok, splitSafe){
       return x.id !== dok.id && x._splitFromPdf === parentId && !x.bestaetigt;
     });
     if(nochGebraucht) return; // Geschwister braucht es noch — NICHT loeschen
+    // Parent ebenfalls freigeben wenn vorhanden
     if(dok._splitFromPdf){
       var par=(db.dokumente||[]).find(function(x){return x.id===dok._splitFromPdf;});
       if(par){ par.dataURL=null; par.thumb=null; }
@@ -2018,6 +2080,11 @@ function _releaseDokDataURL(dok, splitSafe){
 }
 
 
+// Build 1371: Titel vergangener Termine bereinigen. Der Kalender-Sync aendert nur
+// kuenftige Termine ohne Daten, vergangene Titel bleiben also stehen.
+// (1) Termine aus der Dispo-Referenz bekommen den Produktionstitel (gvl_titel).
+// (2) Sonst faellt "Studio / " vorne weg, wenn der Teil vor dem "/" das Studio des Termins ist.
+// Von Hand geaenderte Titel bleiben. Der alte Titel steht in _titelKalender1371.
 function _titelNeu1371(t){
   if(!t || !t.titel) return '';
   if(t._manualFields && t._manualFields.indexOf('titel')>=0) return '';
@@ -2025,14 +2092,18 @@ function _titelNeu1371(t){
   var a=_titelAnzeige1370(t);
   return a!==t.titel ? a : '';
 }
+// Build 1372: Arbeitstitel aus der Dispo-Referenz 2023 durch den echten Serientitel ersetzen.
 var _ARBEITSTITEL1372={'Kingdom':'Hijack','Mechanical':'Silo','Scream: Blackmore (P1)':'Scream VI','Bloom':'The New Look','Zoltar':'The Big Door Prize','The Golden Bowl':'Drive-Away Dolls','Black Harvest':'Dark Harvest','Mammals':'Dumb Money','App Adult HF':'Appropriate Adult'};   // Build 1379: Synchronkartei
 var _FILME1373={'Scream VI':1,'Drive-Away Dolls':1,'Dark Harvest':1,'Dumb Money':1};   // Build 1373: Film, Takes als Film-Eintrag (Folge 0)
+// Build 1380: Titel-Aliasse (Arbeitstitel -> offizieller Titel). Kalendertitel bleibt, nur die GVL-Zuordnung folgt dem Alias.
 var _ALIAS1380={'hourglass':'Monarch: Legacy of Monsters','jambalaya':'Secret Invasion','jambalaya (marvel)':'Secret Invasion','bc project':'One Battle After Another','whirlwind':'Masters of the Air',
+  // Build 1421 (Audit 24.12.2026): dieselbe Serie stand unter mehreren Kalendertiteln, Takes einer Folge waren dadurch getrennt
   'navy cis':'NCIS (Navy CIS)','navy cis -24-':'NCIS (Navy CIS)','ncis':'NCIS (Navy CIS)','from 4':'From','jade from 4':'From','happy valley 3':'Happy Valley','blue lights i-ii':'Blue Lights',
   'city of god -2-':'City of God','the hunting wifes':'The Hunting Wives','9433-3 the land s1-tr glory lifts-only':'The Land','torment (zmora)':'Torment','ms rock the bells yr2':'Ms Rock the Bells','hells paradise':"Hell\u2019s Paradise".replace('\u2019',"'")};   // Build 1387: Whirlwind = Arbeitstitel Masters of the Air (Dispo 06.12.2023)
 function _gvlAlias1380(ti){ var k=String(ti||'').trim().toLowerCase(); if(!k) return ''; var g=(typeof db!=='undefined'&&db&&db.gvl1369)||{}; return (g.alias&&g.alias[k])||_ALIAS1380[k]||''; }
 function _gvlTitel1380(t){ return String((t&&(t.gvl_titel||_gvlAlias1380(t.titel)||t.titel||t.studio))||'').trim(); }
 function _gvlKey1380(t){ return _gvlTitel1380(t).toLowerCase(); }
+// Schluessel in db.gvl1369 auf den neuen Titel umziehen (Status "gemeldet", Laufzeit, Folgenzahl, Folgenlaufzeit, deutscher Titel, Herkunft)
 function _gvlUmbenennen1380(a, neu){
   var g=db.gvl1369; if(!g) return 0; a=String(a||'').trim().toLowerCase(); var b=String(neu||'').trim().toLowerCase(); if(!a||!b||a===b) return 0; var n=0;
   ['lauf','titelDe','laufQ','titelDeQ','film','istFilm'].forEach(function(f){ var o=g[f]; if(o && o[a]!=null){ if(o[b]==null) o[b]=o[a]; delete o[a]; n++; } });
@@ -2042,6 +2113,8 @@ function _gvlUmbenennen1380(a, neu){
   }); });
   return n;
 }
+// Build 1381: Titelpruefung aus der KI-Recherche (Regelwerk Tim 20.12.): Treffer nur mit belegter Rolle.
+// Nahe Variante des bisherigen Titels -> automatisch (mit Rueckgaengig), ganz anderer Titel (Arbeitstitel) -> nur Vorschlag zum Antippen.
 function _titNorm1381(x){ return String(x||'').toLowerCase().replace(/\([^)]*\)/g,' ').replace(/[\u2013\u2014\-:'".,!?&]/g,' ').replace(/\b(the|der|die|das|a|an)\b/g,' ').replace(/\s+/g,' ').trim(); }
 function _titAehnlich1381(a,b){
   var x=_titNorm1381(a), y=_titNorm1381(b); if(!x||!y) return false; if(x===y) return true;
@@ -2085,6 +2158,7 @@ function _titelBereinigen1371(){
   (db.termine||[]).forEach(function(t){
     if(!t || !t.datum || t.datum>=heute) return;
     var neu=_titelNeu1371(t);
+    // Ohne Studio: Kalender schreibt "Studio / Produktion", der vordere Teil wird das Studio.
     if(!neu && !String(t.studio||'').trim() && !(t._manualFields && t._manualFields.indexOf('titel')>=0)){
       var i=t.titel.indexOf(' / '), vor=i>0?t.titel.slice(0,i).trim():'', nach=i>0?t.titel.slice(i+3).trim():'';
       if(vor && nach){ if(t._titelKalender1371==null) t._titelKalender1371=t.titel; t.studio=vor; t._studioAusTitel1371=true; t.titel=nach; n++; return; }
@@ -2099,22 +2173,40 @@ function _titelBereinigen1371(){
 var db=load();
 try{ var _n1371=_titelBereinigen1371(); if(_n1371) setTimeout(function(){ try{ save(db); }catch(e){} }, 1500); }catch(e){ console.error('[1371 Titel]', e); }   // speichert kurz nach dem Start, wenn etwas bereinigt wurde
 
+// ═══════════════════════════════════════════════════════════════
+// PHASE 1A — NEUES SCHEMA V2 (parallel zur alten db)
+// ═══════════════════════════════════════════════════════════════
+// Die alte db oben bleibt unverändert. Alle neuen Funktionen ab
+// Phase 1b schreiben/lesen dbv2. Bisherige Funktionen (Kalender,
+// Dispos, alte Abrechnungen) arbeiten weiter mit db — die App
+// bleibt komplett nutzbar während des Umbaus.
+//
+// Am Ende (letzte Phase) wird die alte db entfernt.
+// ═══════════════════════════════════════════════════════════════
 const DBK_V2 = 'synchron_schema_v2';
 
+// Phase-1b-Plan: dbv2 ist AUSSCHLIESSLICH für das Abrechnungs-Schema zuständig.
+// Dispos (Termine + Dokumente) bleiben in der alten db — die funktioniert, fertig.
+// Junction-Einträge verlinken per termin_id auf db.termine[].id (NICHT auf eine
+// v2-Termin-Kopie). Jahresauswertung liest: Termine aus db + Abrechnungen aus dbv2.
 function ddb_v2(){
   return {
     _schemaVersion: 3,
     _createdAt: new Date().toISOString(),
 
+    // Stammdaten — aus KI-Extraktion nebenher gepflegt
     abrechner: [],              // Firmen die Abrechnungen erstellen
     produktionen: [],           // Filme/Serien/Games
 
+    // Transaktionen — Kern des neuen Schemas
     abrechnungen: [],           // Atomare Finanz-Einheit (Klasse 1-4)
     abrechnung_termin_links: [],// N:M Junction — termin_id zeigt auf db.termine[].id
     zahlungsgruppen: [],        // Holvi-Sammelüberweisungen
 
+    // Holvi
     holvi_eingaenge: [],        // CSV-Import
 
+    // Log
     actionLog: []
   };
 }
@@ -2124,6 +2216,7 @@ function loadV2(){
     var raw = localStorage.getItem(DBK_V2);
     if(!raw) return ddb_v2();
     var parsed = JSON.parse(raw);
+    // Merge mit Default, damit spätere Schema-Erweiterungen automatisch greifen
     var def = ddb_v2();
     Object.keys(def).forEach(function(k){
       if(parsed[k] === undefined) parsed[k] = def[k];
@@ -2135,6 +2228,11 @@ function loadV2(){
   }
 }
 
+// Build 1305: Wird eine Abrechnung geloescht, die eine andere ersetzt hatte (Korrektur), zeigte der
+// Vermerk "_ueberholt_durch" der alten ins Leere; die alte zaehlte nicht mehr, die neue gab es nicht.
+// Realfall Backup 06.11.2026 13:58: Studio-Hamburg-Oktober 600 EUR ohne Nachfolger, 600 EUR fehlten in
+// Umsatz und Jahresuebersicht. Jetzt wird vor jedem Speichern jeder verwaiste Verweis entfernt: die alte
+// Abrechnung gilt wieder, bis eine neue Korrektur sie ersetzt.
 function _ueberholtVerwaisteLoesen1305(d){
   try{
     if(!d || !d.abrechnungen) return 0;
@@ -2160,8 +2258,12 @@ function saveV2(d){
 }
 
 var dbv2 = loadV2();
+// Initial-Save damit der localStorage-Key existiert und in DevTools sichtbar ist
 if(!localStorage.getItem(DBK_V2)) saveV2(dbv2);
 
+// Phase-1b-Cleanup: termine/dokumente aus dbv2 entfernen, falls eine frühere
+// Version (Phase-1a-bis-Experiment) sie reingeschrieben hat. Einmalig, idempotent.
+// Dispos leben in db.termine / db.dokumente — dbv2 ist nur Abrechnungs-Schema.
 (function(){
   var changed = false;
   if(dbv2.termine !== undefined){ delete dbv2.termine; changed = true; }
@@ -2172,6 +2274,15 @@ if(!localStorage.getItem(DBK_V2)) saveV2(dbv2);
   }
 })();
 
+// ═══════════════════════════════════════════════════════════════
+// Build 756/757: Einmal-Migration für SH-Korrektur-Ketten
+// ═══════════════════════════════════════════════════════════════
+// Läuft beim App-Start einmalig (idempotent über _b757Migrated-Flag).
+// Build 757 erweitert das Build 756 Verhalten:
+//   - Identifikator: _verbindlichkeit_monat (wenn vorhanden) ODER leistungs_monat
+//   - Sortierung: _print_datum (wenn vorhanden) ODER ausstellungs_datum
+// Build 757-Flag triggert Re-Run auch bei bereits b756-migrierten DBs,
+// damit neue Belege mit _print_datum/_verbindlichkeit_monat korrekt eingeordnet werden.
 (function(){
   if(!dbv2 || !dbv2.abrechnungen || dbv2._b757Migrated) return;
   var k4 = dbv2.abrechnungen.filter(function(a){return a.klasse === '4';});
@@ -2181,6 +2292,7 @@ if(!localStorage.getItem(DBK_V2)) saveV2(dbv2);
     saveV2(dbv2);
     return;
   }
+  // Nach Kette-Identifikator gruppieren: _verbindlichkeit_monat ODER leistungs_monat
   var byKetteId = {};
   k4.forEach(function(a){
     var k = a._verbindlichkeit_monat || a.leistungs_monat || '___ohne_kette___';
@@ -2191,8 +2303,10 @@ if(!localStorage.getItem(DBK_V2)) saveV2(dbv2);
   Object.keys(byKetteId).forEach(function(ketteId){
     var kette = byKetteId[ketteId];
     if(kette.length <= 1) return;
+    // Manuelle Overrides nicht antasten
     var freie = kette.filter(function(a){return !a._korrektur_manual_override;});
     if(freie.length === 0) return;
+    // Sortierung: _print_datum primär (Build 757), Fallback ausstellungs_datum, dann erstellt_am
     freie.sort(function(a,b){
       var da = a._print_datum || a.ausstellungs_datum || a.erstellt_am || '';
       var db_ = b._print_datum || b.ausstellungs_datum || b.erstellt_am || '';
@@ -2216,6 +2330,15 @@ if(!localStorage.getItem(DBK_V2)) saveV2(dbv2);
   }
 })();
 
+// ═══════════════════════════════════════════════════════════════
+// BUILD 761: Auto-Ableitung der K4-Felder für bestehende Belege
+// ═══════════════════════════════════════════════════════════════
+// Wenn die KI die SCHRITT-5-Felder nicht extrahiert hat (passiert leider häufig),
+// leitet die App _print_datum und _verbindlichkeit_monat aus vorhandenen Daten ab:
+//   _print_datum           ← ausstellungs_datum (bei SH = bereits Druckdatum)
+//   _verbindlichkeit_monat ← leistungs_monat   (bei einfachen Belegen identisch)
+// Nicht ableitbar: _restzahlung, _vorzahlung_anrechnung (müssen manuell).
+// Idempotent via _b761Migrated-Flag.
 (function(){
   if(!dbv2 || !dbv2.abrechnungen || dbv2._b761Migrated) return;
   var abgeleitet = 0;
@@ -2238,6 +2361,28 @@ if(!localStorage.getItem(DBK_V2)) saveV2(dbv2);
     console.log('[Build 761] '+abgeleitet+' K4-Felder per Fallback abgeleitet');
   }
 })();
+// ═══════════════════════════════════════════════════════════════
+// ─── Build 1186: Vorzeichen bei bereits verbuchten Stornos heilen ───
+// Die Konsolidierung hat Stornos bis 1185 halb negativ geschrieben: brutto,
+// ust_betrag und auszahlung mit Minus, die SV-Abzuege und der Junction-Anteil
+// dagegen positiv. Ursache: Math.abs bei kv/rv/pv und "> 0"-Existenzpruefungen
+// beim Sammeln der Session-Betraege, durch die ein negativer Session-Brutto
+// durchfaellt und der Anteil aus den positiv gelesenen Posten rekonstruiert wird.
+// Beides ist ab 1186 im Schreibpfad korrigiert; diese Migration zieht den
+// Bestand nach, damit Tim die vier vorhandenen Stornos nicht neu einpflegen muss.
+// Backup 2026-09-09-1029: 4 Stornos, alle betroffen (839/20260302, 2144/20251201,
+// 528/20120801, 134/20260801), davon 2 mit Junction.
+// Bewusst NUR das Vorzeichen: der Betrag bleibt, wie er gelesen wurde. Bei
+// 839/20260302 steht in der Junction 316 gegen ein Beleg-Brutto von -396 — das
+// ist eine eigene Abweichung, die hier nicht geraten wird. Idempotent, weil
+// bereits negative Werte unveraendert bleiben.
+// ── Build 1215: Tims Datenkorrekturen nur auf Tims Bestand ─────────────
+// Seit Build 1215 bekommen Beta-Tester dieselbe Datei. Migrationen, die gezielt
+// Tims Datensaetze reparieren oder loeschen, duerfen bei ihnen nie laufen.
+// Erkennungsmerkmal ist der Name im Profil (Build 1216; vorher die Steuernummer, die
+// nicht in ein oeffentliches Repository gehoert). Allgemeine Logik-Korrekturen
+// (1187 Storno-Vorzeichen, 1169 Paket-Takes) bleiben bewusst fuer alle aktiv.
+// REGEL fuer jede kuenftige Migration auf Tims Daten: mit _istTimsBestand() sperren.
 function _istTimsBestand(){
   try{ return String((db && db.profil && db.profil.name) || '').replace(/\s+/g,' ').trim().toLowerCase() === 'tim knauer'; }
   catch(e){ return false; }
@@ -2257,6 +2402,13 @@ function _istTimsBestand(){
       var eigene = (dbv2.abrechnung_termin_links||[]).filter(function(l){
         return l.abrechnung_id === a.id;
       });
+      // Build 1187: haengt der Storno an GENAU EINER Junction, ist der Anteil
+      // zwingend das Beleg-Brutto — ein Beleg mit einer einzigen Terminbindung
+      // verteilt seinen ganzen Betrag auf diesen Termin. Das ist Arithmetik,
+      // keine Schaetzung. Noetig, weil der alte Schreibpfad bei RC 839/20260302
+      // die negativ gelesene Grundgage verworfen hat und 316 statt 396 stehen
+      // liess: reines Vorzeichendrehen ergaebe −316 und damit weiter 80 zu wenig.
+      // Bei mehreren Junctions wird NICHT verteilt, dort nur das Vorzeichen.
       var brt = parseFloat(a.brutto);
       eigene.forEach(function(l){
         var v = parseFloat(l.brutto_anteil_display);
@@ -2278,6 +2430,10 @@ function _istTimsBestand(){
   }
   saveV2(dbv2);
 })();
+// ─── Build 1229: Ausgaben mit ihrem Beleg verknuepfen ───
+// Alte Ausgaben haben keinen Dateinamen (Anlage vor Build 1130) oder nur einen
+// Verweis aufs GVL-Dokument (_gvlBelegDok). Nur eindeutige Verweise werden
+// uebernommen, nichts wird geraten. Allgemein, fuer alle. Einmalig.
 (function(){
   if(!db || !db.ausgaben || db._mig1229Done) return;
   var dok = {}; (db.dokumente||[]).forEach(function(d){ dok[d.id] = d; });
@@ -2299,12 +2455,19 @@ function _istTimsBestand(){
   if(log.length){ db._mig1229 = { am:new Date().toISOString(), verknuepft:log }; console.log('[Build 1229] verknuepft', log); }
   save(db);
 })();
+// ─── Build 1255: Emoji vor der Rolle entfernen ("🎭 Cody") ───
+// Zwei Termine trugen ein Masken-Emoji vor dem Rollennamen (Herkunft: Import).
+// Allgemeine Bereinigung, laeuft fuer alle, einmalig. Nur fuehrende Emojis/Leerzeichen.
 function _ohneEmojiVorne1255(x){ return String(x||'').replace(/^(?:[\u2600-\u27BF\uFE0F\u200D]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|\uD83E[\uDC00-\uDFFF]|\s)+/,''); }
 (function(){
   if(!db || db._mig1255Done) return;
   (db.termine||[]).forEach(function(t){ if(t.rolle){ var r=_ohneEmojiVorne1255(t.rolle); if(r!==t.rolle) t.rolle=r; } });
   db._mig1255Done = true; save(db);
 })();
+// ─── Build 1226: K3-Eigenrechnungen ohne Auszahlung heilen ───
+// Gleiche Regel wie im Schreibpfad (Konsolidierung, Build 1226): Eigenrechnung ohne
+// SV-Abzuege, Auszahlung leer → Auszahlung = Rechnungsbrutto. Allgemeine
+// Logik-Korrektur, laeuft daher fuer alle (nicht nur Tims Bestand). Einmalig.
 (function(){
   if(!dbv2 || !dbv2.abrechnungen || dbv2._mig1226Done) return;
   var geheilt = [];
@@ -2325,6 +2488,13 @@ function _ohneEmojiVorne1255(x){ return String(x||'').replace(/^(?:[\u2600-\u27B
   }
   saveV2(dbv2);
 })();
+// ─── Build 1295: Eigenrechnung mit Brutto 0 heilen (einmalig) ───
+// Der lokale Leser kannte nur "zus.:" als Gesamtbetrag. Die neue Vorlage (ab 13/2026) schreibt
+// "Gesamtbetrag", dadurch wurde 13/2026 (mobyDok, Arte42, 27.10.2026) mit Brutto 0, ohne Auszahlung,
+// USt-Basis -17,50 und leerem Termin-Anteil verbucht; 250 EUR fehlten in Umsatz und EUER.
+// Gegen Backup 28.10.2026 13:25: genau dieser eine Beleg. Regel: Dokument bestaetigt, K3-Eigenrechnung,
+// Brutto leer, Netto > 0 -> Brutto = Auszahlung = Netto + MwSt am Dokument setzen und das Dokument
+// regulaer neu konsolidieren (gleicher Weg wie beim Bestaetigen: Abrechnung, Link, USt-Basis, Pruefung).
 (function(){
   if(!db || !dbv2 || dbv2._mig1295Done) return;
   var ziele = [];
@@ -2353,6 +2523,12 @@ function _ohneEmojiVorne1255(x){ return String(x||'').replace(/^(?:[\u2600-\u27B
     saveV2(dbv2); save(db);
   }, 0);
 })();
+// ─── Build 1296: fehlenden Brutto-Anteil am Termin nachtragen (einmalig) ───
+// Daten-Check 29.10.2026 meldete 5x "Fehlender Brutto-Anteil" (Barsoi Werbung 12.11.2025, Arte 42 26.01.,
+// Hoerspiel 02.06., Under Salt Marsh 02.07., Arte42 27.10.): genau ein Beleg am Termin mit Anteil > 0, aber
+// t.brutto_termin leer. Mehrere Uebersichten lesen brutto_termin direkt und zaehlen dann zu niedrig.
+// Regel wie die Meldung selbst: genau ein nicht stornierter Link mit Anteil > 0 -> brutto_termin = Anteil.
+// Per setTimeout, damit sie NACH der 1295-Heilung (ebenfalls setTimeout) laeuft, die den Anteil erst setzt.
 setTimeout(function(){
   if(!db || !dbv2 || db._mig1296Done) return;
   var n = [];
@@ -2372,6 +2548,8 @@ setTimeout(function(){
   if(n.length){ db._mig1296 = { am:new Date().toISOString(), termine:n }; console.log('[Build 1296] brutto_termin nachgetragen', n); }
   save(db);
 }, 0);
+// ─── Build 1403: durch den Fehler entstandene Takes-Zahlen einmalig richtigstellen (nur Takes, keine Betraege) ───
+// Bedingung ist eindeutig: Grundgage = Kommgage + 10 Takes UND Brutto = Grundgage + gespeicherte Takes x Rate, die 10 fehlen also.
 setTimeout(function(){
   if(!db || !db.termine || db._mig1403Done) return;
   var z=function(v){ return parseFloat(String(v==null?'':v).replace(',','.'))||0; }, log=[];
@@ -2386,6 +2564,9 @@ setTimeout(function(){
   db._mig1403Done=true; if(log.length){ db._mig1403=log; console.log('[Build 1403]', log); }
   save(db);
 }, 0);
+// ─── Build 1400: Beleg-Vorschau, die beim Schliessen der App offen war, zuruecknehmen ───
+// Die Vorschau traegt Belegwerte schon am Termin ein, "zurueck" nimmt sie wieder heraus. Wurde die App vorher beendet, blieben
+// sie stehen. Nur wenn der Beleg noch offen ist und am Termin seitdem nichts von Hand geaendert wurde.
 setTimeout(function(){
   try{
     if(!db || !db.termine || _mergeSnapshot) return;
@@ -2403,6 +2584,7 @@ setTimeout(function(){
     if(n){ console.log('[Build 1400] offene Vorschau zurueckgesetzt:', n); save(db); if(typeof rTermine==='function') rTermine(); }
   }catch(e){ console.warn('[1400]', e); }
 }, 0);
+// ─── Build 1399: offene Belege mit mehreren Rollen auf einen Drehtag zusammenziehen, Doppelpunkt am Titelende entfernen (einmalig) ───
 setTimeout(function(){
   if(!db || db._mig1399Done) return;
   var ohne=function(o){ if(o && typeof o.titel==='string' && /[^:\s]\s*:\s*$/.test(o.titel)){ o.titel=o.titel.replace(/\s*:+\s*$/,''); return true; } return false; };
@@ -2413,6 +2595,7 @@ setTimeout(function(){
     (d.sessions||[]).forEach(ohne);
     if(d.bestaetigt || !d.sessions || d.sessions.length<2) return;
     var rest=glRollenBuendeln1399(d.sessions, function(s){ return s.datum+'|'+s.titel+'|'+(s.gutschrift_nr||''); }, function(z,s){
+      // Takezeile mit 0 Takes gab es nur bei "1 x 0,00": das war ein Take. brutto_termin der Takezeile war bei 0 EUR das Beleg-Brutto.
       z.takes=(parseInt(z.takes)||0)+(parseInt(s.takes)||1);
       if(!z.take_gage && s.take_gage) z.take_gage=s.take_gage;
       if(!z.terminId && s.terminId) z.terminId=s.terminId;
@@ -2431,6 +2614,7 @@ setTimeout(function(){
   if(log.length) console.log('[Build 1399]', log.join(', '));
   save(db);
 }, 0);
+// ─── Build 1389: The Diplomat ist die britische Serie (Alibi, Rolle Tom), nicht die Netflix-Serie. Werte aus der falschen Serie entfernen (einmalig, nur Import/Recherche) ───
 setTimeout(function(){
   if(!db || db._mig1389Done) return;
   var g=db.gvl1369, log=[], k='the diplomat';
@@ -2444,19 +2628,24 @@ setTimeout(function(){
   if(log.length){ db._mig1389={am:new Date().toISOString(), log:log}; console.log('[Build 1389]', log); }
   save(db);
 }, 0);
+// ─── Build 1384: falsch recherchierte Folgenzahlen aus dem Import 1382 korrigieren (einmalig, nur Werte mit Herkunft Import) ───
 setTimeout(function(){
   if(!db || db._mig1384Done) return;
   var g=db.gvl1369, log=[];
   if(g){
     var Q=g.nfolgenQ||{}, N=g.nfolgen||{};
+    // Magnum P.I. S5: Folgenzahl galt einer anderen Rolle; Tims Rolle Childs steht laut Dispo-Kopf in 501-509
     if(N['magnum p.i.|S5'] && Q['magnum p.i.|S5']==='import'){ delete N['magnum p.i.|S5']; delete Q['magnum p.i.|S5']; log.push('Magnum S5'); }
+    // Hudson & Rex S5: zwei Rollen in zwei Folgen (502 Jack, 506 Todd)
     if(N['hudson & rex|S5']===1 && Q['hudson & rex|S5']==='import'){ N['hudson & rex|S5']=2; log.push('Hudson & Rex S5'); }
+    // La Fuga de Reinas ist eine Serie (Folgen 1-3 und 11-13), kein Film
     if(g.film && g.film['la fuga de reinas']){ delete g.film['la fuga de reinas']; log.push('La Fuga de Reinas'); }
   }
   db._mig1384Done=true;
   if(log.length){ db._mig1384={am:new Date().toISOString(), log:log}; console.log('[Build 1384]', log); }
   save(db);
 }, 0);
+// ─── Build 1317: Rechnungsbetraege auf Cent runden (einmalig) ───
 setTimeout(function(){
   if(!db || db._mig1317Done) return;
   var n=[];
@@ -2470,6 +2659,7 @@ setTimeout(function(){
   if(n.length){ db._mig1317={am:new Date().toISOString(), felder:n}; console.log('[Build 1317]', n); }
   save(db);
 }, 0);
+// ─── Build 1312: kommgage_abgerechnet um Trailer/Sonstiges ergaenzen (einmalig) ───
 setTimeout(function(){
   if(!db || db._mig1312Done) return;
   var log = [];
@@ -2490,6 +2680,11 @@ setTimeout(function(){
   if(log.length){ db._mig1312 = { am:new Date().toISOString(), log:log }; console.log('[Build 1312]', log); }
   save(db);
 }, 0);
+// ─── Build 1308: Adressbuch-Eintraege mit Anschrift im Namen aufraeumen (einmalig) ───
+// Bis 1307 war der Empfaengername einzeilig; eingefuegte Anschriften standen dort in einer Zeile (tvinart 16.11.2026).
+// Mit dem neuen Ein-Feld-Empfaenger (erste Zeile = Name) wuerde sonst beim naechsten Speichern ein zweiter Eintrag
+// entstehen. Regel: Name mit PLZ wird wie beim Einfuegen aufgeteilt; Anschrift nur gesetzt, wenn sie leer ist oder
+// dieselbe Anschrift schon doppelt drinsteht. Danach gleiche Namen zusammenfuehren (aelterer Eintrag bleibt).
 setTimeout(function(){
   if(!db || db._mig1308Done) return;
   var log = [];
@@ -2517,6 +2712,12 @@ setTimeout(function(){
   if(log.length){ db._mig1308 = { am:new Date().toISOString(), log:log }; console.log('[Build 1308] Adressbuch', log); }
   save(db);
 }, 0);
+// ─── Build 1275: verwaiste Abrechnungs-Stempel an Terminen entfernen (einmalig) ───
+// Ein Termin-Stempel abrechn_dateiname ohne jede Beleg-Spur (kein Dokument dieses Namens,
+// nicht im Archiv, nicht in importedFiles) stammt aus dem Antippen eines nie bestaetigten
+// Belegs (Build 714, vor 1275). Er sperrt die Datei beim Ordner-Scan. Nur Abrechnungen,
+// Dispo-Stempel bleiben unangetastet. Gegen Backup 13.10.2026 16:50: genau 2 Termine
+// (24.09. und 02.10., beide "Abrechnung Studio Hamburg GmbH (s) 10-2026 2.pdf").
 (function(){
   if(!db || db._mig1275Done) return;
   var namen = {};
@@ -2530,6 +2731,11 @@ setTimeout(function(){
   if(n) console.log('[1275] verwaiste Abrechnungs-Stempel entfernt:', n);
   db._mig1275Done = true; save(db);
 })();
+// ─── Build 1276: Dispo-Foto, das im Abrechnungsfeld gelandet ist, ins Dispo-Feld (einmalig) ───
+// Ein Foto (jpeg/heic/png) im Feld abrechn_dateiname, das im Archiv fuer diesen Termin NUR als
+// "sonstig" oder "dispo" gefuehrt ist (nie als Abrechnung), war eine Dispo. Abfotografierte
+// Abrechnungen stehen im Archiv als "abrechn" und bleiben unberuehrt (Toneworx 26.02., Hoerspiel 02.06.).
+// Gegen Backup 14.10.2026 12:01: genau 1 Termin (Iyuno LEGO Star Wars 06.10.).
 (function(){
   if(!db || db._mig1276Done) return;
   var n = 0;
@@ -2546,6 +2752,34 @@ setTimeout(function(){
   if(n) console.log('[1276] Dispo-Fotos ins Dispo-Feld verschoben:', n);
   db._mig1276Done = true; save(db);
 })();
+// ═══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════
+// ─── Build 1196: Testdaten vor 2025 entfernen ───
+// Tim hatte zum Ausprobieren Termine und Gutschriften aus 2012 bis 2015 eingespielt.
+// Zwischen 2015 und 2025 liegen neun Jahre ohne einen einzigen Eintrag, die Grenze
+// 01.01.2025 ist also eindeutig und von ihm bestaetigt. Gestoert hat vor allem die
+// Mahn-Rubrik: alle 32 Altbelege stehen als unbezahlt in dbv2 und erschienen dort
+// als offene Forderungen.
+//
+// Einmalig, ueber _mig1196Done gesichert, laeuft also genau einmal.
+// LOESCHT unwiederbringlich — kein Undo-Zweig, der Eintrag im Rueckgaengig-Menue
+// erscheint bewusst als "nur Protokoll" (Whitelist aus Build 1188).
+//
+// Simulation gegen Backup 2026-09-09-2154, mit genau diesem Code:
+//   termine        448 -> 409   dokumente     202 -> 170
+//   importedFiles  328 -> 315   _archivLog    460 -> 421
+//   dbv2.abrechn.  192 -> 160   links         234 -> 195
+//   produktionen    94 ->  77   abrechner      38 ->  35
+//   zahlungsgruppen 71 ->  71   db.abrechnungen 155 -> 155
+// Rueckstandspruefung danach: 0 verwaiste Junctions, 0 Zahlungsgruppen mit totem
+// Beleg, 0 Dokumente und 0 Archiveintraege auf geloeschte Termine, zu jedem
+// verbliebenen Beleg existieren Produktion und Abrechner. Keine gemischten
+// Junctions und keine gemischte Zahlungsgruppe — Alt und Neu haengen nirgends
+// zusammen. Offene Forderungen 59 -> 27.
+//
+// NICHT angefasst: gageMappings, titelMappings, _senderProProduktion. Dort stammt
+// kein Eintrag ausschliesslich aus den Altdaten, ein Loeschen wuerde nur gelernte
+// Zuordnungen zerstoeren.
 (function(){
   if(!db || !db.termine || db._mig1196Done) return;
   if(!_istTimsBestand()){ db._mig1196Done = true; return; }   // Build 1215
@@ -2560,6 +2794,7 @@ setTimeout(function(){
   db._mig1196Done = true;
   if(!altT.length && !altAb.length && !altDok.length){ save(db); return; }
 
+  // Dateisperren loesen, damit alte PDFs nicht als "schon eingepflegt" gelten
   var frei = 0;
   altDok.forEach(function(x){
     if(!x.dateiname || !db.importedFiles) return;
@@ -2589,6 +2824,7 @@ setTimeout(function(){
     });
     nZg = vorZ - dbv2.zahlungsgruppen.length;
     dbv2.abrechnungen = (dbv2.abrechnungen||[]).filter(function(a){ return !altAid[a.id]; });
+    // verwaiste Stammdaten mitnehmen — sie haengen an keinem Beleg mehr
     var pGen={}, aGen={};
     dbv2.abrechnungen.forEach(function(a){
       if(a.produktion_id) pGen[a.produktion_id]=1;
@@ -2615,6 +2851,28 @@ setTimeout(function(){
   console.log('[Build 1196] Altdaten entfernt', dbv2 && dbv2._mig1196);
 })();
 
+// ═══════════════════════════════════════
+// ═══════════════════════════════════════
+// ─── Build 1203: Happy Valley 3 (03.03.2026) — Lohnart als Take-Zahl gelesen ───
+// Die Monats-Gutschrift 2229/202603 von TaunusFilm fuehrt zwei Zeilen:
+//   Di 03.03.26 | LA  4 | 117 Takegage  | Happy Valley 3 | 468,00
+//   Di 03.03.26 | LA 13 |     Grundgage | Happy Valley 3 |  80,00
+// Die Spalte LA ist die Lohnart, nicht die Menge. Die Analyse hat die 4 als
+// Take-Zahl uebernommen und nur die Grundgage-Zeile als Termin-Anteil verbucht.
+// Am Termin standen dadurch 4 abgerechnete Takes gegen 117 disponierte, die
+// Junction trug 80 statt 548 und keine Takegage.
+// Probe am Beleg: 80 + 117 x 4,00 = 548,00 — exakt das Brutto der Gutschrift.
+// Es fehlt also nichts, Taunus hat alle 117 Takes bezahlt.
+//
+// GELD BLEIBT UNBERUEHRT: brutto 548,00, USt 38,36, SV 105,18 und Auszahlung
+// 481,18 stehen unveraendert in dbv2 und sind am 29.04.2026 bezahlt. Korrigiert
+// werden nur die Vergleichswerte, die den Soll-Ist-Abgleich falsch anzeigen.
+// Die Korrektur stellt den Belegwert her, sie entfernt sich nicht von ihm.
+//
+// Einzelfall, kein Muster: die Januar-Gutschrift 2229/20260201 desselben Studios
+// wurde im gleichen Format korrekt gelesen (118 disponiert, 118 abgerechnet).
+// Deshalb kein Prompt-Umbau und keine allgemeine Regel, sondern ein gezielter,
+// an den Werten festgemachter Eingriff, der nur genau diesen Fall trifft.
 (function(){
   if(!db || !db.termine || db._mig1203Done) return;
   db._mig1203Done = true;
@@ -2627,6 +2885,7 @@ setTimeout(function(){
   var l = lnk[0];
   var t = db.termine.find(function(x){ return x.id === l.termin_id; });
   if(!t) { save(db); return; }
+  // Nur heilen, wenn der Bestand noch der falsche ist — sonst nichts tun.
   if(Number(l.takes_anteil) !== 4 || Number(t.takes_abgerechnet) !== 4){ save(db); return; }
   if(Number(t.takes) !== 117 || Number(ab.brutto) !== 548){ save(db); return; }
 
@@ -2648,6 +2907,29 @@ setTimeout(function(){
   console.log('[Build 1203] Happy Valley 3 korrigiert');
 })();
 
+// ═══════════════════════════════════════
+// ─── Build 1169: takes_abgerechnet bei Paket-Abrechnungen heilen ───
+// Einmalig, idempotent. Repariert Werte, die vor Build 1167 geschrieben
+// wurden. Damals galt pauschal takes_abgerechnet = takes + 10, sobald die
+// Paket-Signatur (grundgage = kommgage + 10 x rate) erkannt wurde — ohne zu
+// pruefen, ob die gelesenen Takes ueberhaupt ZUSAETZLICH zum Paket anfallen.
+//
+// Der Beleg entscheidet es eindeutig:
+//   Zusatz-Takes = (brutto_termin - grundgage) / rate
+//   takes_abgerechnet = Zusatz > 0 ? Zusatz + 10 : 10
+//
+// Sicherungen:
+//   - laeuft nur bei erkannter Paket-Signatur
+//   - nur wenn brutto_termin, grundgage, rate und kommgage alle gesetzt sind
+//   - nur wenn die Formel das Beleg-Brutto exakt rekonstruiert (< 0,02 EUR)
+//   - aendert AUSSCHLIESSLICH takes_abgerechnet und das daraus abgeleitete
+//     takes_differenz. Keine Geldwerte: brutto, mwst, ust, auszahlung, SV
+//     werden nicht angefasst. Die Steuerauswertung liest ohnehin dbv2.
+//   - protokolliert jede Aenderung in db._mig1169 (Datum, Titel, alt, neu)
+//
+// Simulation gegen Backup 2026-08-08-1744: 159 Termine mit takes_abgerechnet,
+// davon 12 mit Paket-Signatur, davon 5 korrigiert, 7 unveraendert, 147 ausser-
+// halb der Signatur unberuehrt. Brutto in allen 12 Faellen rekonstruiert.
 (function(){
   if(!db || !db.termine || db._mig1169Done) return;
   var protokoll = [];
@@ -2667,6 +2949,7 @@ setTimeout(function(){
     var alt = parseInt(t.takes_abgerechnet) || 0;
     if(neu === alt) return;
     t.takes_abgerechnet = neu;
+    // takes_differenz folgt derselben Regel wie in der Konsolidierung (Z. ~19281)
     var disp = parseInt(t.takes) || 0;
     t.takes_differenz = (disp && neu !== disp) ? (disp - neu) : 0;
     protokoll.push({ datum: t.datum, titel: t.titel, alt: alt, neu: neu });
@@ -2678,13 +2961,21 @@ setTimeout(function(){
   }
   save(db);
 })();
+// ═══════════════════════════════════════════════════════════════
+// ─── Build 772: Verwaiste Legacy-Geister einmalig bereinigen ───
+// db.abrechnungen-Einträge die auf ein Dokument zeigen das es nicht mehr
+// gibt (z.B. nach altem Rückgängig vor Build 772) sind Müll und tauchen als
+// "KEIN DOK"-Geister in der Diagnose auf. Einmalig entfernen. Idempotent.
 (function(){
   if(!db || !db.abrechnungen || db._geisterBereinigt772) return;
   var dokIds = {};
   (db.dokumente||[]).forEach(function(x){ if(x && x.id) dokIds[x.id]=true; });
   var vorher = db.abrechnungen.length;
   db.abrechnungen = db.abrechnungen.filter(function(a){
+    // Einen Dok-Verweis bestimmen (verschiedene mögliche Feldnamen)
     var ref = a.dokId || a.pdf_datei_id || a._pdfDateiId || a._dokId || null;
+    // Nur entfernen wenn ein Verweis EXISTIERT aber ins Leere zeigt.
+    // Einträge ohne jeden Dok-Verweis (manuell/migriert) NICHT anfassen.
     if(ref && !dokIds[ref]) return false;
     return true;
   });
@@ -2695,14 +2986,38 @@ setTimeout(function(){
   }
   save(db);
 })();
+// ─── Build 776: (bewusst KEINE automatische Termin-Massenbereinigung) ───
+// Eine Start-Bereinigung "alle abgerechneten Termine ohne lebende Dok-Referenz
+// zurücksetzen" wäre zu riskant: abrechn_dateiname/abgerechnet überleben
+// dokDeleteAll() ABSICHTLICH (Termin behält seinen Status auch wenn das PDF
+// gelöscht wurde). Solche Termine sind KORREKT, nicht verwaist. Ein pauschaler
+// Reset würde echte Daten zerstören → verstößt gegen "Datenbasis muss stimmen".
+// Stattdessen: der gezielte Reset im Rückgängig-Pfad (siehe dok_bestaetigt)
+// fängt künftige Fälle sauber ab. Für bereits verwaiste Einzelfälle gibt es den
+// manuellen Reset im Termin-Detail.
+// ═══════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════
 
 console.log('[v2] Schema v2 geladen. Entitäten:', Object.keys(dbv2).filter(function(k){return k.charAt(0) !== '_';}));
 
+// ═══════════════════════════════════════════════════════════════
+// PHASE 1B — KONSOLIDIERUNG db.abrechnungen → dbv2
+// ═══════════════════════════════════════════════════════════════
+// Prinzip: Der bestehende KI-Extraktor + Termin-Matching bleibt
+// unangetastet. NACH dem Schreiben in db.abrechnungen (mit Master/
+// Tochter-Struktur und gesamt_*-Feldern) läuft diese Konsolidierung
+// und erzeugt EINE saubere Zeile in dbv2.abrechnungen pro Abrechnung
+// plus N Junction-Einträge für die zugeordneten Termine.
+//
+// db.abrechnungen bleibt vorerst bestehen (für die UI) — wird aber
+// ab Phase 1d nicht mehr als Quelle für Steuer-Auswertungen genutzt.
+// ═══════════════════════════════════════════════════════════════
 
 function _v2uuid(prefix){
   return (prefix||'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,8);
 }
 
+// Stammdaten-Upserts — Abrechner & Produktion aus Text ableiten
 function _upsertV2Abrechner(name, klasse){
   if(!name) return null;
   if(!dbv2.abrechner) dbv2.abrechner = [];
@@ -2734,29 +3049,58 @@ function _upsertV2Produktion(titel){
   return neu.id;
 }
 
+// Klassifikator: leitet 1a/1b/2/3/4 aus vorhandenen Feldern ab.
+// Quelle: Schema-Abschluss Kapitel 3.1 + 3.2
 function _klassifiziereAbrechnung(ab, dok){
   var studio = String((ab && ab.studio)||(dok && dok.studio)||'').toLowerCase();
   var gnr    = String((ab && ab.gutschrift_nr)||(ab && ab.gesamt_gutschrift_nr)||'').trim();
   var dateiname = String((dok && dok.dateiname)||(ab && ab.dateiname)||'').toLowerCase();
+  // Build 798: zusätzliche Felder für Honorarvereinbarungs-Erkennung
   var beschr = String((dok && dok.beschr)||(ab && ab.beschr)||'').toLowerCase();
   var titel = String((dok && dok.titel)||(ab && ab.titel)||'').toLowerCase();
 
+  // Klasse 4: Studio Hamburg Synchron GmbH (Personalnummer 01444)
   if(studio.indexOf('studio hamburg') >= 0 || /01444/.test(gnr)) return '4';
 
+  // Klasse 2: toneworx — Beleg-Nr TW-NNNN-YYYY
   if(/\btw[-_\s]?\d{3,4}[-_\s]?\d{4}\b/i.test(gnr) || studio.indexOf('toneworx') >= 0) return '2';
 
+  // ── Build 1150: SESAM-GNR ZUERST ────────────────────────────────
+  // Eine formal gueltige SESAM-Gutschriftsnummer (NNN/YYYYMMNN bzw. NNN/YYYYMM)
+  // ist ein HARTES Signal: solche Nummern vergibt das Studio, nicht der Sprecher.
+  // Sie muss deshalb Vorrang vor allen Klasse-3-Heuristiken haben.
+  //
+  // Realer Fehlerfall (TNT, 05.08.2026): Datei "Tim Knauer_Abrechnungen.pdf",
+  // GS-Nrn 134/20250701 · 134/20250801 · 134/20250901. Die Profilnamen-Heuristik
+  // weiter unten ("Namensteil im Dateinamen -> Eigenrechnung", gedacht fuer
+  // "rechnung_mustermann.pdf") griff, weil das Studio die Datei nach dem
+  // EMPFAENGER benennt. Folge: klasse '3' statt '1a' — und damit rechnete der
+  // Code die USt aus dem Brutto HERAUS statt sie obendrauf zu sehen.
+  // Auswirkung in der USt-VA Juli 2026: Bemessungsgrundlage 118,11 / 279,19 /
+  // 94,67 statt korrekt 127,00 / 300,20 / 101,80 — die Zeilen widersprachen sich
+  // selbst (118,11 x 7% = 8,27, ausgewiesen aber 8,89). Zahllast blieb richtig,
+  // die Bemessungsgrundlage fuer Kz 86 war um 37,03 EUR zu niedrig.
+  // Betrifft potenziell jede Nutzerin, deren Studios Dateien nach Empfaenger
+  // benennen — deshalb Root-Cause statt Einzelkorrektur.
   var _digitsFrueh = gnr.replace(/\D/g, '');
   if(_digitsFrueh.length >= 8 && /^20\d{6}$/.test(_digitsFrueh.slice(-8))
      && /\//.test(gnr)) return '1a';
   if(_digitsFrueh.length >= 6 && /^20\d{4}$/.test(_digitsFrueh.slice(-6))
      && /\//.test(gnr) && _digitsFrueh.length < 8) return '1b';
 
+  // Klasse 3: Eigenrechnung (User als Rechnungssteller)
+  // Heuristik: Rechnungs-Nr NN/YYYY, "eigen" im Studio, oder Dateiname enthält
+  // "rechnung"/"eigen" oder den User-Namen (aus Profil) als Bestandteil.
   if(/^r?\d{1,3}[\/\-]\d{4}$/i.test(gnr)
      || studio.indexOf('eigen') >= 0
      || /eigenrechnung/i.test(dateiname)) return '3';
+  // Build 798: Honorarvereinbarung/Honorarrechnung — der Beleg-Typ, bei dem
+  // der User selbst Rechnungssteller ist, ohne klassische GS-Nr im NN/YYYY-Format.
+  // Schlüsselwörter in Beschreibung, Titel, Dateiname oder Studio.
   var honorarPattern = /honorarvereinbarung|honorarrechnung|honorarabrechnung|honorarnote/i;
   if(honorarPattern.test(beschr) || honorarPattern.test(titel)
      || honorarPattern.test(dateiname) || honorarPattern.test(studio)) return '3';
+  // Profil-Namensteile im Dateinamen (z.B. "rechnung_mustermann.pdf")
   try {
     var pname = (typeof db !== 'undefined' && db && db.profil && db.profil.name) ? String(db.profil.name).trim() : '';
     if(pname && dateiname){
@@ -2766,6 +3110,9 @@ function _klassifiziereAbrechnung(ab, dok){
       }
     }
   } catch(e){}
+  // Build 798: Studio steht im Auftraggeber-Adressbuch — sicherer Klasse-3-Marker.
+  // Das Adressbuch wird nur für Eigenrechnungs-Empfänger gepflegt; ein Match
+  // bedeutet, der User stellt diesem Empfänger selbst Rechnungen aus.
   try {
     if(studio && typeof db !== 'undefined' && db && db.auftraggeber && db.auftraggeber.length){
       var studioNorm = studio.replace(/[^a-z0-9]/g, '');
@@ -2773,6 +3120,7 @@ function _klassifiziereAbrechnung(ab, dok){
         for(var j=0; j<db.auftraggeber.length; j++){
           var agName = String(db.auftraggeber[j].name||'').toLowerCase().replace(/[^a-z0-9]/g, '');
           if(agName.length >= 4){
+            // beidseitiger Substring-Match: "ashoerspiel" findet "ashoerspielgmbh"
             if(studioNorm.indexOf(agName) >= 0 || agName.indexOf(studioNorm) >= 0) return '3';
           }
         }
@@ -2780,9 +3128,12 @@ function _klassifiziereAbrechnung(ab, dok){
     }
   } catch(e){}
 
+  // Klasse 1: SESAM-GNRs — Ziffern-Suffix-Muster
   var digits = gnr.replace(/\D/g, '');
   if(digits.length >= 6){
+    // Klasse 1a: Suffix YYYYMMNN (8 Ziffern, Jahr beginnt mit 20)
     if(digits.length >= 8 && /^20\d{6}$/.test(digits.slice(-8))) return '1a';
+    // Klasse 1b: Suffix YYYYMM (6 Ziffern, Jahr beginnt mit 20)
     if(/^20\d{4}$/.test(digits.slice(-6))) return '1b';
   }
 
@@ -2798,17 +3149,43 @@ function _belegNrTyp(klasse){
        : null;
 }
 
+// Kern: ein einzelnes Dokument nach v2 konsolidieren
+// Gruppiert alle db.abrechnungen-Zeilen des Dokuments nach gutschrift_nr,
+// erzeugt pro Gruppe eine dbv2.abrechnungen-Zeile + N Junctions.
+// ═══════════════════════════════════════════════════════════════
+// PHASE 1B-RADIKAL — SCHREIBT NACH v2 DIREKT AUS DEM DOKUMENT
+// ═══════════════════════════════════════════════════════════════
+// Wichtig: Liest NICHT aus db.abrechnungen (dort Master/Tochter-Chaos).
+// Liest direkt aus d.sessions[] — das ist die saubere Quelle der KI.
+// Wird automatisch nach dokBestaetigen* aufgerufen (Auto-Hook).
+//
+// Pro Dokument → 1 (oder bei Multi-GNR: N) v2-Abrechnungen.
+// Pro Session mit terminId → 1 Junction mit ALLEN Einzelwerten:
+//   brutto_anteil, grundgage_anteil, takegage_anteil, takes_anteil, tarif_erkannt.
+// ═══════════════════════════════════════════════════════════════
 
+// Tarif-Erkennung: leitet aus Grundgage+Take-Gage die Kategorie ab
 function _erkenneTarif(grundgage, takegage){
   var g = parseFloat(grundgage)||0;
   var t = parseFloat(takegage)||0;
   if(!g && !t) return null;
+  // Toleranz ±1€ für Grundgage, ±0,10€ für Take-Gage
   if(Math.abs(g-80)<=1 && Math.abs(t-4.00)<=0.10) return 'TV';
   if(Math.abs(g-85)<=1 && Math.abs(t-4.20)<=0.10) return 'Streaming';
   if(Math.abs(g-100)<=1 && Math.abs(t-5.00)<=0.10) return 'Kino';
   return 'individuell';
 }
 
+// ── TARIF-REKONSTRUKTION (Build 728) ─────────────────────────
+// Erkennt aus den Posten-Werten der Abrechnung den Standard-Tarif
+// und gibt die App-konformen Werte zurück (Komm.Gage, Rate, echte Takes
+// inkl. der "1-10"-Regel-Versteckten 10).
+// Behandelt 4 Formate:
+//   (A) Paket-Format ohne Takes:  gg=120        → TV mit 10 Takes
+//   (B) Paket-Format + Takes:     gg=120,tk=N   → TV mit N+10 Takes
+//   (C) Voll-Format direkt:       gg=80         → TV mit tk Takes (1:1)
+//   (D) Brutto-Match:             br = std-GG + N×std-Rate → erkannt
+// Liefert null wenn nichts greift (echter Sonderfall).
 /* ── Build 1126: EINE Quelle fuer Tarife ───────────────────────────────
    Vorher standen die Saetze an drei Stellen getrennt: _rekonstruiereTarif
    (3 Tarife mit Paketwert), kommGageFromRate (5 Tarife) und die Kacheln im
@@ -2863,6 +3240,24 @@ function _paketRegelGilt(kommgage, rate){
     if(Math.abs(t.kommgage - (parseFloat(kommgage)||0)) <= 1
        && Math.abs(t.rate - (parseFloat(rate)||0)) <= 0.01) return t.paketRegel !== false;
   }
+  // Build 1151: Ohne passenden Tarif gilt die 1-10-Regel NICHT mehr (vorher: doch).
+  // Die 1-10-Regel ist Bestandteil des aktuellen Tarifvertrags. Eine Gage, die in
+  // keiner hinterlegten Tarifzeile steht, folgt per Definition einem anderen (oder
+  // gar keinem) Tarif — dann die Regel trotzdem anzuwenden, ist eine Annahme ueber
+  // einen Vertrag, den die App nicht kennt, und erfindet Betraege.
+  // Realer Fehlerfall (VSI 2012, Beleg 528/20120301): Grund-Gage 60,00 + 7 Takes
+  // x 3,00 = 81,00 EUR laut PDF. Die App zeigte "7 (->10) Takes x 3,00" und damit
+  // 90,00 EUR — 9,00 EUR zu viel, weil 60/3,00 in keinem Tarif steht und der
+  // Fallback die Regel bejahte.
+  // Regressionslage: alle fuenf Standardtarife (TV 80/4,00 · Streaming 85/4,20 ·
+  // Kino 100/5,00 · Streaming+ 90/4,50 · TV-klein 70/3,50) haben paketRegel:true
+  // und liefern ihr Ergebnis ueber den Tariftreffer OBERHALB dieser Zeile. Der
+  // Fallback wird von ihnen nie erreicht — die Aenderung kann heutige Belege
+  // nicht beeinflussen.
+  // Bewusste Nebenwirkung: Eine kuenftige Sondergage MIT 1-10-Regel, die nicht als
+  // Tarif angelegt ist, wird jetzt zu niedrig statt zu hoch gerechnet. Das ist die
+  // sicherere Richtung — zu wenig faellt beim Beleg-Abgleich auf, zu viel nicht.
+  // Abhilfe in dem Fall: Tarif im Profil anlegen.
   return false;
 }
 
@@ -2876,6 +3271,7 @@ function _rekonstruiereTarif(gg, tg, tk, br){
   br = parseFloat(br)||0;
   var i, T;
 
+  // (A) Paket ohne Takes
   if(gg > 0 && tk === 0){
     for(i=0;i<TARIFE.length;i++){
       T = TARIFE[i];
@@ -2884,6 +3280,7 @@ function _rekonstruiereTarif(gg, tg, tk, br){
       }
     }
   }
+  // (B) Paket + Takes
   if(gg > 0 && tk > 0){
     for(i=0;i<TARIFE.length;i++){
       T = TARIFE[i];
@@ -2893,6 +3290,7 @@ function _rekonstruiereTarif(gg, tg, tk, br){
       }
     }
   }
+  // (C) Voll-Format direkt (gg matcht Standard-KG)
   if(gg > 0){
     for(i=0;i<TARIFE.length;i++){
       T = TARIFE[i];
@@ -2902,6 +3300,7 @@ function _rekonstruiereTarif(gg, tg, tk, br){
       }
     }
   }
+  // (D) Brutto-Match (alles in einer Zeile, gg evtl. fehlend)
   if(br > 0 && tk > 0){
     for(i=0;i<TARIFE.length;i++){
       T = TARIFE[i];
@@ -2921,8 +3320,13 @@ function _konsolidiereDokumentNachV2(dokId){
   if(d.typ!=='abrechn' && d.typ!=='monats_abrechn')
     return { ok:false, grund:'kein Abrechnungs-PDF (typ='+d.typ+')' };
 
+  // Sessions sind die Einzel-Positionen aus der KI-Extraktion.
+  // Bei Klasse 1a (Einzel-Gutschrift): 1 Session.
+  // Bei Klasse 1b (Monats-GS): N Sessions, je eine pro Termin.
+  // Bei Klasse 2/3: je nach Format.
   var sessions = (d.sessions||[]).slice();
   if(!sessions.length){
+    // Fallback für Single-Termin-PDFs, die keine sessions[] anlegen
     sessions = [{
       datum: d.datum, titel: d.titel, studio: d.studio,
       gutschrift_nr: d.gutschrift_nr,
@@ -2932,6 +3336,7 @@ function _konsolidiereDokumentNachV2(dokId){
     }];
   }
 
+  // Gruppieren nach gutschrift_nr (mehrere GNRs in einem PDF = Klasse-1a-Split)
   var gnrGruppen = {};
   sessions.forEach(function(s){
     var key = String(s.gutschrift_nr || d.gutschrift_nr || '__ohne_gnr__').trim();
@@ -2941,6 +3346,8 @@ function _konsolidiereDokumentNachV2(dokId){
 
   var erstellt = 0, geupdated = 0, linksErstellt = 0, linksGeupdated = 0;
 
+  // Build 735: Vor dem Upsert alte v2-Einträge dieses Docs entfernen, deren Beleg-Nr
+  // nicht mehr in den aktuellen GNRs vorkommt (Re-Analyse mit geänderten GNRs).
   var aktuelleGNRs = Object.keys(gnrGruppen).map(function(k){
     return k === '__ohne_gnr__' ? '' : k;
   });
@@ -2964,6 +3371,7 @@ function _konsolidiereDokumentNachV2(dokId){
     var gruppenSessions = gnrGruppen[gnrKey];
     var belegNr = (gnrKey === '__ohne_gnr__') ? '' : gnrKey;
 
+    // Klassifikation: aus einer Beispiel-Session + Dok-Metadaten
     var beispielAb = {
       gutschrift_nr: belegNr,
       studio: gruppenSessions[0].studio || d.studio || '',
@@ -2971,9 +3379,16 @@ function _konsolidiereDokumentNachV2(dokId){
     };
     var klasse = _klassifiziereAbrechnung(beispielAb, d);
 
+    // Build 800/802: Klasse-3-Auto-Fill — wenn Studio leer und Klasse 3, dann
+    // in dieser Reihenfolge ableiten:
+    //   (a) Empfänger aus db.rechnungen[] (Beleg-Nr-Match) — wenn Rechnung in App erstellt
+    //   (b) Auftraggeber aus Adressbuch via Dateinamen-Substring
+    //   (c) NEU: Studio des verknüpften Termins (über sessions[].terminId)
+    // Sonst landet "—" als Studio in dbv2.abrechner.
     var studioFuerAbrechner = d.studio || gruppenSessions[0].studio || '';
     if(klasse === '3' && !studioFuerAbrechner){
       var belegNrZumMatch = (beispielAb && beispielAb.gutschrift_nr) || '';
+      // (a) Match über Beleg-Nr in db.rechnungen[]
       if(belegNrZumMatch && db.rechnungen){
         var rechMatch = db.rechnungen.find(function(r){
           return String(r.nr||'').trim() === String(belegNrZumMatch).trim();
@@ -2982,6 +3397,7 @@ function _konsolidiereDokumentNachV2(dokId){
           studioFuerAbrechner = rechMatch.empf;
         }
       }
+      // (b) Match über Dateinamen-Substring im Auftraggeber-Adressbuch
       if(!studioFuerAbrechner && db.auftraggeber && d.dateiname){
         var dnLower = String(d.dateiname||'').toLowerCase();
         var agMatch = db.auftraggeber.find(function(ag){
@@ -2990,6 +3406,9 @@ function _konsolidiereDokumentNachV2(dokId){
         });
         if(agMatch) studioFuerAbrechner = agMatch.name;
       }
+      // (c) Build 802: Studio des verknüpften Termins. Beleg ist via Session an
+      // einen Termin geknüpft — wenn der Termin ein Studio-Feld hat (vom User
+      // im Termin-Detail manuell eingetragen), übernehmen wir das als Abrechner.
       if(!studioFuerAbrechner && gruppenSessions.length){
         for(var si=0; si<gruppenSessions.length; si++){
           var tid = gruppenSessions[si].terminId;
@@ -3001,17 +3420,30 @@ function _konsolidiereDokumentNachV2(dokId){
           }
         }
       }
+      // Wenn gefunden → auch ins d.studio-Feld schreiben, damit konsistent
       if(studioFuerAbrechner && !d.studio){
         d.studio = studioFuerAbrechner;
       }
     }
 
+    // Stammdaten
     var abrId  = _upsertV2Abrechner(studioFuerAbrechner, klasse);
     var prodId = _upsertV2Produktion(d.titel || gruppenSessions[0].titel);
 
+    // Leistungs-Zeitraum aus Session-Daten
     var daten = gruppenSessions.map(function(s){return s.datum;}).filter(Boolean).sort();
     var vonDat = daten[0] || d.datum || '';
     var bisDat = daten[daten.length-1] || d.datum || '';
+    // Build 1149: Letzter Fallback — Datum des verknuepften Termins.
+    // Belege ohne Sessions UND ohne eigenes Datum (typisch: Honorarvereinbarungen
+    // als Foto/Scan, bei denen die KI kein Aufnahmedatum findet) blieben bisher
+    // ganz ohne Leistungsdatum, obwohl d.terminId sauber auf einen Kalendertermin
+    // zeigt. Realer Fall: AS-OD-26-30 (AS Hoerspiel, 1.200 EUR netto) — Junction
+    // auf Termin 02.06.2026 "Hoerspiel" vorhanden, leistungs_datum_von aber "".
+    // Der Jahresabschluss filtert solche Belege normalerweise raus; hier rettete
+    // nur das separat gesetzte steuer_jahr die Anzeige — Zufall, nicht Logik.
+    // Rein additiv: greift ausschliesslich, wenn beide bisherigen Quellen leer
+    // sind. Es wird NICHTS geraten, das Datum kommt aus dem verknuepften Termin.
     if(!vonDat && d.terminId){
       var _tLeist = (db.termine||[]).find(function(t){ return t.id === d.terminId; });
       if(_tLeist && _tLeist.datum){
@@ -3021,9 +3453,20 @@ function _konsolidiereDokumentNachV2(dokId){
     }
     var leistMonat = vonDat ? vonDat.slice(0,7) : null;
 
+    // Gesamt-Finanzwerte: aus Dokument-Ebene (nicht aus Sessions zusammensummieren —
+    // das PDF hat ja seinen eigenen Gesamt-Brutto, der verbindlich ist)
     var brutto     = parseFloat(d.brutto)     || 0;
     var auszahlung = parseFloat(d.auszahlung) || null;
     var mwst       = parseFloat(d.mwst)       || null;
+    // ── Build 1186: Belegvorzeichen ──────────────────────────────────────
+    // brutto, auszahlung und mwst behalten ihr Vorzeichen, kv/rv/pv verloren es
+    // durch Math.abs. Das Math.abs ist fuer normale Belege richtig: SESAM druckt
+    // die Abzugszeilen mit Minus, die KI liest sie mal mit, mal ohne, und im
+    // Schema sind SV-Abzuege positive Betraege. Bei einem Storno ist der ganze
+    // Beleg negativ, dann muessen es auch die Abzuege sein — sonst addiert das
+    // Storno die Sozialabgaben, statt sie zurueckzunehmen. Realfall 09.09.2026,
+    // TNT 134/20260801: KV stand ueber die drei Belege bei 27,21 statt 10,45.
+    // Nicht die Existenzpruefungen unten anfassen, nur das Vorzeichen anlegen.
     var _vzBeleg1186 = ((parseFloat(d.brutto)||0) < 0 || d.storno === true) ? -1 : 1;
     var kv         = Math.abs(parseFloat(d.kv_abzug)||0) || null;
     var rv         = Math.abs(parseFloat(d.rv_abzug)||0) || null;
@@ -3034,17 +3477,27 @@ function _konsolidiereDokumentNachV2(dokId){
       if(pv != null) pv = -pv;
     }
 
+    // Bei Einzel-Klasse-1a mit mehreren GNRs im PDF: Summe stimmt nicht mit d.brutto überein.
+    // Dann: aus gruppen_sessions summieren.
     var hatMehrereGNRs = Object.keys(gnrGruppen).length > 1;
     if(hatMehrereGNRs){
       brutto = gruppenSessions.reduce(function(s, ses){
         return s + (parseFloat(ses.brutto)||0);
       }, 0);
+      // MwSt/SV pro Untergruppe nicht ermittelbar ohne zusätzliche Daten — null lassen
       mwst = null; kv = null; rv = null; pv = null; auszahlung = null;
     }
+    // Build 1226: Eigenrechnung (K3) ohne gelesene Auszahlung. Eine eigene Rechnung
+    // hat keine Abzuege, der Zahlbetrag ist der Rechnungsbetrag inkl. USt (das Feld
+    // brutto ist bei K3 das echte Brutto, siehe Build 835). Die KI liest bei
+    // gescannten Rechnungen oft keine "Auszahlung", weil keine auf dem Papier steht.
+    // Realfall Fridge 11/2025: auszahlung null, USt-VA-PDF zeigte 0,00 EUR.
+    // Nur ohne SV-Abzuege, sonst waere brutto nicht der Zahlbetrag.
     if(klasse === '3' && auszahlung == null && !kv && !rv && !pv && brutto){
       auszahlung = brutto;
     }
 
+    // Upsert der v2-Abrechnung
     if(!dbv2.abrechnungen) dbv2.abrechnungen = [];
     var existing = dbv2.abrechnungen.find(function(a){
       return a.pdf_datei_id === dokId && (a.beleg_nr||'') === belegNr;
@@ -3060,12 +3513,23 @@ function _konsolidiereDokumentNachV2(dokId){
       erstellt++;
     }
 
+    // Build 851: GLOBALER GS-Nr-Duplikatschutz — dieselbe Beleg-Nr aus einem ANDEREN
+    // PDF (z.B. Datei doppelt importiert/umbenannt + doppelt bestätigt) würde sonst
+    // still doppelt in Jahresabschluss + USt-VA zählen. Wird unten als Konsistenz-
+    // FEHLER markiert (⚠ in der Jahresübersicht). K4/leere Nummern ausgenommen.
     var _gsDup851 = null;
     if(belegNr && belegNr !== '-' && belegNr !== '?'){
       _gsDup851 = dbv2.abrechnungen.find(function(a){
         return a !== v2Ab && (a.beleg_nr||'') === belegNr && a.pdf_datei_id !== dokId && !a._ueberholt_durch;
       });
     }
+    // Build 1097 (Issue #21 Stufe 1, Absicherung): Aus der WARNUNG wird ein harter
+    // BLOCK. Vorher wurde der Beleg trotz erkannter Dublette verbucht und zaehlte
+    // doppelt in USt-VA/Jahresabschluss — nur mit ⚠-Flag. Mit dem Erzwingen-Dialog
+    // aus 1096 waere das ein realer Doppelbuchungs-Pfad gewesen. Jetzt: kein
+    // v2-Eintrag; frisch angelegte Huelle wird entfernt; Grund geht an den
+    // 1091-Toast ("Beleg NICHT verbucht: …") und Invariante (a) aus 1094 erinnert
+    // beim Start, bis das Duplikat-Dok geloescht ist. Steuerzahlen bleiben sauber.
     if(_gsDup851){
       if(!existing){
         dbv2.abrechnungen = dbv2.abrechnungen.filter(function(a){ return a !== v2Ab; });
@@ -3080,18 +3544,31 @@ function _konsolidiereDokumentNachV2(dokId){
     v2Ab.produktion_id       = prodId;
     v2Ab.beleg_nr            = belegNr;
     v2Ab.beleg_nr_typ        = _belegNrTyp(klasse);
+    // Build 747: Ausstellungsdatum jetzt eigenes Feld (war vorher fälschlich
+    // dasselbe wie Aufnahmedatum). Fallback auf d.datum für Alt-Belege ohne
+    // separates Ausstellungsdatum (= Verhalten wie vor Build 747).
     v2Ab.ausstellungs_datum  = d.ausstellungsdatum || d.datum || '';
     v2Ab.leistungs_datum_von = vonDat;
     v2Ab.leistungs_datum_bis = bisDat;
     v2Ab.leistungs_monat     = leistMonat;
     v2Ab.brutto              = brutto;
     v2Ab.ust_betrag          = mwst;
+    // Build 835: USt-Basis & -Satz korrekt nach Beleg-Typ + Snapping auf gültige Sätze.
+    //  - Synchron-Gutschriften (K1/2/4): Feld "brutto" = Netto-Honorar (Bemessungsgrundlage),
+    //    USt wird aufgeschlagen → Basis = brutto.
+    //  - Eigenrechnung (K3): Feld "brutto" = echtes Brutto INKL. USt → Basis = Netto = brutto - USt.
+    //  Danach Satz auf 0 / 7% / 19% runden (in DE gibt es nur diese Sätze), Schwelle 0,13
+    //  wie in Phase 7 — so wird nie 15,97% statt 19% gespeichert. USt-Betrag bleibt
+    //  unverändert maßgeblich; Buckets/Summen ändern sich dadurch nicht.
     var _ustBasis = (klasse==='3')
         ? Math.round((brutto - (mwst||0))*100)/100
         : (brutto || null);
     v2Ab.ust_basis           = _ustBasis;
     var _ustSatzRaw = (_ustBasis && mwst!=null && mwst!==0) ? (mwst/_ustBasis) : 0;
     v2Ab.ust_satz            = (_ustSatzRaw<=0) ? null : (_ustSatzRaw>=0.13 ? 0.19 : 0.07);
+    // Build 844: USt-freie Einnahme (z.B. GVL Privatkopie nach EuGH/§§54 UrhG).
+    // Flag lebt am Dokument (d.ust_frei) und fließt durch jede (Re-)Konsolidierung.
+    // steuerfrei ⇒ keine Ausgangssteuer, Basis = volles Brutto, eigene Zeile in der USt-VA.
     v2Ab.steuerfrei          = !!d.ust_frei;
     if(v2Ab.steuerfrei){
       v2Ab.ust_betrag = 0;
@@ -3106,23 +3583,53 @@ function _konsolidiereDokumentNachV2(dokId){
     v2Ab.pdf_datei_id        = dokId;
     v2Ab.aktualisiert_am     = new Date().toISOString();
 
+    // ═══════════════════════════════════════════════════════════════
+    // BUILD 757: Erweiterte K4-Felder für Bank-Match-Engine-Bereitschaft
+    // ═══════════════════════════════════════════════════════════════
+    // Bei Studio-Hamburg-Belegen extrahiert die KI zusätzlich:
+    //   - print_datum: PDF-Druckdatum (robust für Korrektur-Sortierung)
+    //   - restzahlung: tatsächlich überwiesener Restbetrag (z.B. 326.63)
+    //   - vorzahlung_anrechnung: bereits geflossene Vorzahlung (negativ, z.B. -424.98)
+    //   - verbindlichkeit_monat: Korrektur-Monat ("2026-02") — eindeutiger Kette-Identifikator
+    //
+    // Diese Werte sind Match-Engine-relevant: Bank-Eingang 326,63 € am 18.03. matcht
+    // dann zur restzahlung dieses 856€-Belegs. Bank-Eingang 424,98 € am 12.03. matcht
+    // zur vorzahlung_anrechnung (= alte Teilzahlung des überholten 484€-Belegs).
+    //
+    // Nur für K4 relevant — andere Klassen haben keine Saldenlogik.
     if(klasse === '4'){
+      // === Build 763: Schema-konforme K4-Felder aus _studioHamburgBankMatchScan ===
+      // 1. verbindlichkeit_monat (= leistungs_monat im Schema, aus "Verbindlichkeit MM/YYYY")
+      //    Hat Vorrang vor dem berechneten leistMonat aus session.datum.
       if(d.verbindlichkeit_monat){
         v2Ab.leistungs_monat = d.verbindlichkeit_monat;
       }
+      // 2. lohnsteuer_zielmonat (Klasse-4-only, aus "(für MM/YYYY)" im Titel)
       if(d.lohnsteuer_zielmonat) v2Ab.lohnsteuer_zielmonat = d.lohnsteuer_zielmonat;
+      // 3. print_datum (PDF-Druckdatum, robuster als ausstellungs_datum)
       if(d.print_datum)          v2Ab._print_datum         = d.print_datum;
+      // 4-6. Salden-Felder (nur Display, nicht in Finanzberechnungen)
       if(d.saldo_vormonat        != null) v2Ab.saldo_vormonat        = parseFloat(d.saldo_vormonat) || null;
       if(d.saldo_bereits_erhalten!= null) v2Ab.saldo_bereits_erhalten= parseFloat(d.saldo_bereits_erhalten) || null;
       if(d.saldo_folgemonat      != null) v2Ab.saldo_folgemonat      = parseFloat(d.saldo_folgemonat) || null;
+      // 7. auszahlungs_ziel (Holvi vs. Sparkasse für Match-Engine)
       if(d.auszahlungs_ziel)     v2Ab.auszahlungs_ziel     = d.auszahlungs_ziel;
+      // 8. ist_leer_korrektur (Monats-Container ohne 603-Zeile)
       if(typeof d.ist_leer_korrektur === 'boolean'){
         v2Ab.ist_leer_korrektur = d.ist_leer_korrektur;
       }
+      // _verbindlichkeit_monat als Kette-Identifikator (für SH-Korrektur-Kette)
+      // = verbindlichkeit_monat aus PDF, oder Fallback auf leistungs_monat
       if(d.verbindlichkeit_monat){
         v2Ab._verbindlichkeit_monat = d.verbindlichkeit_monat;
       }
 
+      // === Build 761: Auto-Ableitung wenn KI die Felder nicht extrahiert hat ===
+      // _print_datum: SH-Belege haben ausstellungs_datum = PDF-Druckdatum,
+      //   nicht den Drehtag. Heißt: bei SH ist ausstellungs_datum ein guter Fallback.
+      // _verbindlichkeit_monat: bei einfachen SH-Belegen ohne Korrektur ist
+      //   der Drehtag im gleichen Monat wie die Verbindlichkeit. leistungs_monat
+      //   ist dann ein guter Fallback.
       if(!v2Ab._print_datum && v2Ab.ausstellungs_datum){
         v2Ab._print_datum = v2Ab.ausstellungs_datum;
         v2Ab._print_datum_aus_fallback = true;
@@ -3132,7 +3639,31 @@ function _konsolidiereDokumentNachV2(dokId){
         v2Ab._verbindlichkeit_monat_aus_fallback = true;
       }
     }
+    // ═══════════════════════════════════════════════════════════════
 
+    // ═══════════════════════════════════════════════════════════════
+    // BUILD 756: Studio-Hamburg-Korrektur-Erkennung
+    // ═══════════════════════════════════════════════════════════════
+    // Studio HH gibt mehrere kumulierte Korrektur-PDFs für denselben Monat raus.
+    // Beispiel: Korrektur 2/2026 (für 3/2026) wird zuerst mit 1 Drehtag (484€) und
+    // später mit 2 Drehtagen (856€) ausgestellt. Beide PDFs existieren als echte
+    // Geldzahlungen im Bank (Teilzahlungen), aber finanziell zählt nur die
+    // jüngste Korrektur. Schema sagt: "Beide Belege bleiben erhalten
+    // (Gegenbuchungs-Logik, nicht Ersetzen)" — wir markieren den älteren als
+    // _ueberholt_durch, Renderer (Jahresabschluss/USt-VA) filtern ihn raus.
+    //
+    // Identifikator für Korrektur-Kette (Build 757): klasse=4 + gleicher
+    // _verbindlichkeit_monat (wenn vorhanden) ODER gleicher leistungs_monat (Fallback).
+    // _verbindlichkeit_monat ist zuverlässiger weil bei Korrekturen explizit gleich,
+    // während leistungs_monat aus Drehtagen abgeleitet wird (auch oft gleich, aber
+    // bei mehrteiligen Belegen z.B. 17.02. + 27.02. theoretisch unterschiedlich).
+    //
+    // Sortierung in der Kette (Build 757): nach _print_datum (PDF-Druckdatum) wenn
+    // vorhanden, sonst ausstellungs_datum. Druckdatum ist immer unterschiedlich
+    // zwischen zwei Korrektur-Versionen — die spätere ist die aktuelle.
+    //
+    // Match-Engine kann Bank-Eingänge weiterhin zu überholten Belegen matchen,
+    // weil dort die echten Teilzahlungen lagen.
     var ketteId = v2Ab._verbindlichkeit_monat || v2Ab.leistungs_monat;
     if(klasse === '4' && ketteId){
       var k4Geschwister = (dbv2.abrechnungen||[]).filter(function(other){
@@ -3143,12 +3674,15 @@ function _konsolidiereDokumentNachV2(dokId){
       });
       if(k4Geschwister.length > 0){
         var alle = k4Geschwister.concat([v2Ab]);
+        // Sortierung: _print_datum primär, ausstellungs_datum sekundär, erstellt_am tertiär
         alle.sort(function(a,b){
           var da = a._print_datum || a.ausstellungs_datum || a.erstellt_am || '';
           var db = b._print_datum || b.ausstellungs_datum || b.erstellt_am || '';
           return da<db?-1:da>db?1:0;
         });
         var juengster = alle[alle.length - 1];
+        // Alle anderen werden überholt durch den jüngsten — außer sie sind
+        // schon manuell als "nicht_ueberholen" markiert (User-Override).
         alle.forEach(function(ab){
           if(ab.id === juengster.id){
             delete ab._ueberholt_durch;
@@ -3158,7 +3692,21 @@ function _konsolidiereDokumentNachV2(dokId){
         });
       }
     }
+    // ═══════════════════════════════════════════════════════════════
 
+    // ── Build 1146: LÜCKE SCHLIESSEN ─────────────────────────────
+    // Fall TNT 134/20250801 (17.07.2025): KI liest Paketformat "Takegage 1-10
+    // ... 1 x 42,00 = 42,00" nicht als 10 Takes, sondern takes:0/brutto_termin:0.
+    // Die Grundgage (85) bleibt korrekt, die 42 EUR verschwinden spurlos.
+    // Schliesst NUR die Lücke rechnerisch aus bereits gelesenen PDF-Werten:
+    // Gesamt-Beleg-Brutto (d.brutto) minus Summe der bekannten Sessions.
+    // KEIN Tarif-Rateraten — die Rate (take_gage) muss schon an der Session
+    // stehen. Greift nur, wenn GENAU EINE Session in der Gruppe unbekannt ist
+    // und die Ableitung auf eine glatte Take-Zahl fuehrt (Toleranz 0,05).
+    // Regression gegen Backup 2026-08-04 (25 Dokumente, 16 mit >1 Session):
+    // greift bei GENAU 1 von 25 real existierenden Faellen — exakt dem TNT-Fall,
+    // ergibt dort 10 Takes (rechnerisch exakt). Bei allen anderen entweder gar
+    // nicht ausgeloest oder durch die takesGuess>0-Bedingung sauber verworfen.
     var gruppenSessionsEff = gruppenSessions;
     (function(){
       var _total = parseFloat(d.brutto);
@@ -3178,6 +3726,8 @@ function _konsolidiereDokumentNachV2(dokId){
       var _restTakegage = _gap - _gg;
       var _takesGuess = _restTakegage / _rate;
       if(!(_takesGuess > 0) || Math.abs(_takesGuess - Math.round(_takesGuess)) > 0.05) return;
+      // Nur eine LOKALE Kopie patchen — die Roh-Session am Dokument bleibt
+      // unangetastet (Prüfspur erhalten, "geprüft nicht geraten").
       gruppenSessionsEff = gruppenSessions.map(function(s){
         if(s !== s0) return s;
         var kopie = Object.assign({}, s);
@@ -3188,8 +3738,17 @@ function _konsolidiereDokumentNachV2(dokId){
       });
     })();
 
+    // Junctions für alle Sessions mit terminId
     if(!dbv2.abrechnung_termin_links) dbv2.abrechnung_termin_links = [];
 
+    // ── Build 737: PAIRING pro terminId ──────────────────────────
+    // Schema-Vorgabe (synchron-schema-abschluss.md, 2.6/5.1):
+    // brutto_anteil_display ist Display-Wert, darf aus PDF-Werten gelesen + summiert werden.
+    // Aber NIE mit Tarif-Tabellen-Standards rekonstruieren (das wäre Erfinden).
+    //
+    // Realität bei iyuno/Klasse 1b: Pro Termin liefert die KI 2 Sessions
+    // (Grundgage-Zeile + Takegage-Zeile derselben terminId).
+    // Hier vorab zusammenfassen, damit pro Termin EINE Junction entsteht.
     var sessionsPerTermin = {};
     gruppenSessionsEff.forEach(function(s){
       if(!s.terminId) return;
@@ -3198,6 +3757,10 @@ function _konsolidiereDokumentNachV2(dokId){
       sessionsPerTermin[tid].push(s);
     });
 
+    // Build 1265: Summe ALLER Sessions des Belegs fuer die Pruefung gegen das Beleg-Brutto (Build 1177).
+    // Vorher wurde der Anteil des EINZELNEN Termins gegen das Beleg-Brutto verglichen; jeder korrekte
+    // mehrtaegige Beleg bekam so "summe_vs_beleg" (Bestand 08.10.2026: 10 Fehlalarme, z.B. Iyuno
+    // 677/20260802: 358 + 127 = 485 = Beleg).
     var _gruppeBruttoPruef1265 = 0;
     gruppenSessionsEff.forEach(function(s){
       _gruppeBruttoPruef1265 += Math.abs(parseFloat(s.brutto_termin) || parseFloat(s.brutto) || 0);
@@ -3206,7 +3769,14 @@ function _konsolidiereDokumentNachV2(dokId){
     Object.keys(sessionsPerTermin).forEach(function(tid){
       var sList = sessionsPerTermin[tid];
 
+      // Felder aus den Sessions zusammenführen — alles nur, was aus dem PDF kommt
       var anyBrutto = 0, hatBrutto = false;       // Summe explizit gelesener Brutto-Werte
+      // Build 1155: Prüfsumme getrennt vom Anzeigewert. anyBrutto wird durch
+      // differenz_geklaert:true genullt (Schutz manueller Entscheidungen, Build 1146).
+      // anyBruttoPruef ignoriert diese Sperre — sonst schaltet ein Klick auf
+      // "Differenz geklärt" den Rechenprüfer mit ab. Regression 08.08. gegen
+      // Backup 2026-08-08-0818: 0 Wertänderungen, 2 Statusänderungen (Happy
+      // Valley 3 / FFS 3298-20260403) — beide echte, bisher stumme Funde.
       var anyBruttoPruef = 0, hatBruttoPruef = false;
       var summeGG = 0, hatGG = false;             // Summe Grundgage-Anteile
       var summeTakegage = 0, hatTakegage = false; // Summe Takegage-Posten (z.B. 32 × 4,20 = 134,40)
@@ -3214,12 +3784,41 @@ function _konsolidiereDokumentNachV2(dokId){
       var maxRate = 0;                             // Höchste Rate (für Anzeige)
       var maxGG_einzel = 0;                        // Höchste einzelne GG (für _rec)
 
+      // Build 1146: Takes je nach Konstellation summieren oder maximieren.
+      // Ursprung Build 737 (iyuno/Klasse 1b): 2 Sessions = 2 PDF-Zeilen DERSELBEN
+      // Produktion (Grundgage-Zeile + Takegage-Zeile) → Maximum ist richtig,
+      // sonst würde eine leere Zeile die echte Take-Zahl verdoppeln.
+      // Neuer Fall TNT (Kombi-Termin, z.B. "Super Cube + Witch Watch"): mehrere
+      // Sessions mit UNTERSCHIEDLICHEN Titeln am selben Termin sind zwei echte,
+      // additive Produktionen im selben Aufnahmeblock → Summe ist richtig.
+      // Regression gegen Backup 2026-08-04: in den real vorhandenen 16 Mehrfach-
+      // Sessions-Dokumenten teilt sich aktuell KEIN terminId mehrere Sessions
+      // (0 Treffer) — diese Änderung ist für den kompletten Altbestand ein reines
+      // No-Op, wirkt sich nur auf künftig korrekt zusammengelegte Kombi-Termine aus.
       var _titelInGruppe = {};
       sList.forEach(function(s){ if(s.titel) _titelInGruppe[s.titel]=1; });
       var _mehrereTitel = Object.keys(_titelInGruppe).length > 1;
       var _takesProTitel = {};
 
       sList.forEach(function(s){
+        // Build 1146 (Fix D): echte Mehrfach-Sessions tragen das Feld brutto_termin,
+        // nicht brutto (das gibt es nur bei der synthetischen Ein-Session-Fallback-
+        // Konstruktion oben in dieser Funktion). sB las bisher IMMER s.brutto —
+        // bei echten KI-Sessions dadurch IMMER 0, hatBrutto IMMER false.
+        // Root-Cause des historischen City-of-God/The-Boys-Befunds (Build 726):
+        // beide Sessions hatten brutto_termin:127 bereits korrekt von der KI
+        // gesetzt (85 Grundgage + 10 Takes × 4,20, "1-10"-Fall), wurde aber nie
+        // gelesen — Junction zeigte 85 statt 127. Kein Rate-Raten noetig, der
+        // Wert war schon da. Verifiziert an Backup 2026-08-04: dok17778810055110yei,
+        // Sessions "City of God 1"/"The Boys -5-", beide brutto_termin=127.
+        //
+        // SPERRE: Termin "Happy Valley 3" (Taunus, 2229/202603) im selben Backup
+        // zeigt denselben Effekt (80 → 548), ABER dort steht am Termin bereits
+        // differenz_geklaert:true vom 04.05.2026 — eine fruehere MANUELLE
+        // Pruefung/Entscheidung. Automatisch drueberschreiben waere falsch,
+        // selbst wenn der rechnerische Wert vermutlich richtiger ist. Bei
+        // bereits geklaerten Terminen bleibt deshalb der bisherige Rechenweg
+        // (summeGG+summeTakegage unten) aktiv, s.brutto_termin wird ignoriert.
         var _termGeklaert = (function(){
           var t = (db.termine||[]).find(function(x){ return x.id === s.terminId; });
           return t && t.differenz_geklaert === true;
@@ -3228,7 +3827,21 @@ function _konsolidiereDokumentNachV2(dokId){
         var sGG = parseFloat(s.grundgage) || 0;
         var sR  = parseFloat(s.take_gage) || 0;
         var sT  = parseInt(s.takes)       || 0;
+        // Build 1292: Sonderregelung (FFS "Sonderregelung Berlin" 400/500 EUR neben Grundgage und Takes).
+        // Der Leser legte sie seit 1263 in q.sonstige, reichte sie aber nicht an die Session weiter. Hier zaehlte dann nur
+        // Grundgage + Takes: FFS 3298/20260403 (MPG 25.03.2026) Beleg 1.406, Anteil 906, 500 EUR fehlten am Termin
+        // (differenz_geklaert am Termin schaltet den Rechenweg hier ohnehin auf die Posten). Geht in die Postensumme,
+        // nicht in grundgage_anteil/maxGG_einzel, damit Tarifvergleich und Anzeige der Grundgage unveraendert bleiben.
         var sSo = parseFloat(s.sonstige) || 0;
+        // ── Build 1187: bei Stornos die Betraege absolut sammeln ─────────────
+        // Alle Aufnahmepruefungen unten sind "> 0"-Existenztests. Bei einem Storno
+        // liest die KI die Vorzeichen uneinheitlich: RC 839/20260302 vom 28.03.2025
+        // hat grundgage −80, aber take_gage +4. Die Grundgage fiel durch das Gate,
+        // die Takegage nicht — Ergebnis 79 × 4 = 316 statt 396, also exakt die
+        // Grundgage zu wenig. Bei TNT 134/20260801 traf dasselbe den Session-Brutto.
+        // Deshalb hier den Betrag normalisieren und das Vorzeichen erst unten an
+        // bruttoAnteilFinal anlegen (Build 1186). Greift ausschliesslich bei
+        // negativem Beleg-Brutto, normale Belege laufen unveraendert durch.
         if(_vzBeleg1186 < 0){
           sBroh = Math.abs(sBroh);
           sGG   = Math.abs(sGG);
@@ -3257,16 +3870,39 @@ function _konsolidiereDokumentNachV2(dokId){
         anyTakes = Object.keys(_takesProTitel).reduce(function(sum,k){ return sum + _takesProTitel[k]; }, 0);
       }
 
+      // bruttoAnteilFinal: bevorzugt explizit gelesene Brutto-Summe (PDF-Wert).
+      // Sonst: Summe der einzelnen Posten (GG + Takegage). Beides aus dem PDF gelesen.
+      // Wenn nichts → null. KEIN Tarif-Tabellen-Fallback.
       var bruttoAnteilFinal = null;
       if(hatBrutto)                 bruttoAnteilFinal = anyBrutto;
       else if(hatGG || hatTakegage) bruttoAnteilFinal = summeGG + summeTakegage;
+      // Build 1186: bei einem Storno das Vorzeichen anlegen. Die Sammelstellen
+      // oben pruefen durchgaengig auf "> 0" — ein negativer Session-Brutto faellt
+      // dort durch, hatBrutto bleibt false, und der Anteil wird aus den positiv
+      // gelesenen Posten rekonstruiert. Ergebnis am 09.09.2026: Storno 134/20260801
+      // hatte brutto −101,80, die Junction aber +101,80, Summe am Termin 330,60
+      // statt 127,00. Die Gates bleiben unangetastet, sie schuetzen an vielen
+      // Stellen vor Nullwerten. Korrigiert wird nur das Vorzeichen des Ergebnisses.
       if(_vzBeleg1186 < 0 && bruttoAnteilFinal) bruttoAnteilFinal = -Math.abs(bruttoAnteilFinal);
 
+      // Tarif-Klassifikation aus den höchsten Einzel-Werten (für _erkenneTarif/_rekonstruiereTarif)
       var sTarif = _erkenneTarif(maxGG_einzel || null, maxRate || null);
 
+      // berechnung_check: stimmt explizit gelesener Brutto mit summe der Posten überein?
       var bruttoCheck = 'ok';
       var checkGrund  = null;   // Build 1155: Begründung, wenn strukturell erklärbar
 
+      // ── Build 1177: zusaetzlich gegen das BELEG-Brutto pruefen ───────────
+      // Die Pruefung unten vergleicht die Session-Bruttos gegen die Session-
+      // Posten. Sind beide aus derselben falschen Annahme abgeleitet, ist der
+      // Vergleich in sich stimmig und faellt nicht auf. Realfall Iyuno
+      // 677/20260802 vom 27.08.2026: die BLEACH-Session bekam take_gage 4,20,
+      // obwohl das PDF "8 x 0,00" ausweist (Takes im 127-EUR-Paket enthalten).
+      // Session-Brutto 160,60 und Posten 160,60 stimmten ueberein, die Summe
+      // beider Sessions ergab aber 518,60 statt der 485,00 des Belegs.
+      // Diese Pruefung greift nur bei MEHREREN Sessions: bei einer einzigen
+      // ist Session-Brutto per Definition gleich Beleg-Brutto, und Teilbelege
+      // aus Monatssammlern wuerden sonst dauerhaft falsch melden.
       var _belegBr1177 = parseFloat(d.brutto) || 0;
       if(bruttoCheck === 'ok' && _belegBr1177 > 0 && gruppenSessionsEff.length > 1
          && hatBruttoPruef && Math.abs(_gruppeBruttoPruef1265 - _belegBr1177) > 1.5){   // Build 1265: Belegsumme statt Termin-Anteil
@@ -3279,7 +3915,15 @@ function _konsolidiereDokumentNachV2(dokId){
         if(Math.abs(anyBruttoPruef - _postenSumme) > 1.5){
           bruttoCheck = 'abweichung';
 
+          // ── Build 1155: strukturelle Muster sind KEIN Lesefehler ───────
+          // Regression 08.08. gegen Backup 2026-08-08-0818: ohne diesen Block
+          // stehen 16 Warnungen auf 211 Junctions, davon 13 strukturell
+          // erklärbar (81 % Fehlalarm). Eine Warnung, die man ignorieren
+          // lernt, ist schlechter als keine.
 
+          // 1) Paketregel 1-10: das PDF schreibt "Takegage 1-10 · 1 x 42,00",
+          //    die KI liest takes:0. Beleg-Brutto = Grundgage + 10 x Rate.
+          //    11 Fälle im Bestand (Diff exakt 42,00 bzw. 40,00).
           var _tf = _tarife() || [];
           for(var _i1155=0; _i1155<_tf.length; _i1155++){
             var _t1155 = _tf[_i1155];
@@ -3289,6 +3933,8 @@ function _konsolidiereDokumentNachV2(dokId){
             bruttoCheck = 'ok'; checkGrund = 'paket_1_10'; break;
           }
 
+          // 2) Klasse 3 (Eigenrechnung): brutto_termin ist INKL. USt, die
+          //    Posten sind netto. Beispiel Barsoi: 12.309 x 1,19 = 14.647,71.
           if(bruttoCheck === 'abweichung' && v2Ab && v2Ab.klasse === '3'){
             var _bas = parseFloat(v2Ab.ust_basis) || 0;
             var _ustB = parseFloat(v2Ab.ust_betrag) || 0;
@@ -3300,12 +3946,15 @@ function _konsolidiereDokumentNachV2(dokId){
             }
           }
 
+          // 3) Klasse 2 (toneworx): Honorar + Nutzungsrechte nach § 73 UrhG.
+          //    Die Posten decken nur das Honorar — die Differenz ist gewollt.
           if(bruttoCheck === 'abweichung' && v2Ab && v2Ab.klasse === '2'){
             bruttoCheck = 'ok'; checkGrund = 'klasse2_nutzungsrechte';
           }
         }
       }
 
+      // Upsert der Junction (eine pro Termin)
       var existingLink = dbv2.abrechnung_termin_links.find(function(l){
         return l.abrechnung_id === v2Ab.id && l.termin_id === tid;
       });
@@ -3339,6 +3988,9 @@ function _konsolidiereDokumentNachV2(dokId){
         });
         linksErstellt++;
       }
+      // Build 806: t.abrechn_dateiname am Termin mitschreiben, damit der Klick auf
+      // die Abrechnungs-Ampel im Termin den Dateinamen sofort hat — auch nachdem
+      // das Bild via save()-Strip entfernt wurde.
       if(d.dateiname){
         var _tBack = (db.termine||[]).find(function(x){return x.id===tid;});
         if(_tBack && _tBack.abrechn_dateiname !== d.dateiname){
@@ -3415,11 +4067,22 @@ function _konsolidiereDokumentNachV2(dokId){
     });
     */ // Ende auskommentierter alter Loop (Build 728/736)
 
+    // ── Build 738: KONSISTENZ-CHECKS pro Abrechnung ─────────────────
+    // Verifizieren, dass die KI-Extraktion in sich stimmig ist.
+    // Toleranz: 1,50 € (locker — fängt nur grobe Fehler, keine Rundungs-Pingeligkeit)
     var TOL = 1.5;
     var checks = {};
+    // Build 848: K1b-Monats-Sammel & Storno OHNE explizite Einzel-Anteile im PDF —
+    // Termin-Anteile/Posten sind dort Anzeige-Ableitungen (N:M-Prinzip: autoritative
+    // Finanzwerte leben am Beleg, per-Termin nur Anzeige). Ein Vergleich gegen das
+    // PDF-Brutto wäre Äpfel/Birnen → bruttoSumme/posten werden "nicht prüfbar".
     var _hatExplAnteile848 = gruppenSessions.some(function(s){ return (parseFloat(s.brutto)||0) > 0; });
     var _anteilsNichtPruefbar848 = !_hatExplAnteile848 && (d.typ === 'monats_abrechn' || (v2Ab.brutto||0) < 0);
 
+    // (1) Σ Junction-Brutto-Anteile dieser Abrechnung ≈ ab.brutto
+    // Build 758 (#4): Storno-Behandlung — bei brutto < 0 sind Junction-Anteile
+    // typischerweise positiv (= Original-Werte) gespeichert. Vergleich erfolgt
+    // auf Absolutwerte, weil Storno = Vorzeichen-Umkehr der Brutto-Summe.
     var junctions_dieser_ab = (dbv2.abrechnung_termin_links||[]).filter(function(l){
       return l.abrechnung_id === v2Ab.id;
     });
@@ -3438,6 +4101,7 @@ function _konsolidiereDokumentNachV2(dokId){
       var bruttoAbs = Math.abs(v2Ab.brutto || 0);
       var summeAnteileAbs = Math.abs(summeAnteile);
       var istStornoB = (v2Ab.brutto || 0) < 0;
+      // Bei Storno: Absolutwert-Vergleich. Bei normalen: signed wie bisher.
       var diff_b = istStornoB
         ? (summeAnteileAbs - bruttoAbs)
         : (summeAnteile - (v2Ab.brutto || 0));
@@ -3450,12 +4114,18 @@ function _konsolidiereDokumentNachV2(dokId){
       };
     }
 
+    // (2) USt-Konsistenz: ust_betrag ≈ Basis × ust_satz
+    // Build 843: Bei Klasse 2/3 und GVL ist "brutto" BEREITS inkl. USt → Basis = brutto/(1+satz).
+    // Erkennung: klasse-Feld, Beleg-Nr-Muster, ODER mathematischer Selbsttest
+    // ((brutto − ust) × satz ≈ ust  ⇒ USt passt zur Netto-Basis ⇒ brutto ist inkl.)
     var _inklUst = (v2Ab.klasse === '2' || v2Ab.klasse === '3');
     if(!_inklUst && v2Ab.beleg_nr){
       var _bn843 = String(v2Ab.beleg_nr);
       if(/^TW-/i.test(_bn843) || /^\d{1,3}\/\d{4}$/.test(_bn843)) _inklUst = true;
     }
     if(!_inklUst && v2Ab.brutto && v2Ab.ust_betrag && v2Ab.ust_satz){
+      // ⚠ enge Toleranz (Cent-Rundung)! Mit lockerer TOL würden kleine SESAM-Belege
+      // (Diskriminanz = ust × satz, z.B. 9,24 € × 7% = 0,65 €) fälschlich als inkl. erkannt.
       if(Math.abs(((v2Ab.brutto - v2Ab.ust_betrag) * v2Ab.ust_satz) - v2Ab.ust_betrag) <= 0.05) _inklUst = true;
     }
     if(v2Ab.brutto && v2Ab.ust_satz != null && v2Ab.ust_betrag != null){
@@ -3472,6 +4142,7 @@ function _konsolidiereDokumentNachV2(dokId){
       checks.ust = { status:'nicht_pruefbar', grund:'USt-Werte unvollständig' };
     }
 
+    // (3) SV-Summe (KV+RV+PV) — nur als Sanity, kein Soll-Wert im PDF einzeln
     var svSumme = (v2Ab.sv_kv_an||0) + (v2Ab.sv_rv_an||0) + (v2Ab.sv_pv_an||0);
     if(svSumme > 0){
       checks.sv = { status:'ok', summe: Math.round(svSumme*100)/100 };
@@ -3479,15 +4150,47 @@ function _konsolidiereDokumentNachV2(dokId){
       checks.sv = { status:'nicht_pruefbar', grund:'keine SV-Werte' };
     }
 
+    // (4) Auszahlung ≈ Brutto − SV + USt (Klasse 1a/1b/2)
+    // Build 745: Storno-aware. Bei Storno (brutto < 0) sind SV-Werte im PDF
+    // weiter als positive Beträge gespeichert (KV/RV/PV-Felder), aber sie wirken
+    // als Erstattung — also Auszahlung = Brutto + SV + USt (alle drei negativ).
+    // Test: Storno -396 mit SV-Erstattung 78,91 (=positiv im Feld) und USt -27,72:
+    //   normaler Termin: -396 - 78,91 + (-27,72) = -502,63  ← falsch
+    //   Storno:          -396 + 78,91 + (-27,72) = -344,81  ← matcht PDF
     if(v2Ab.auszahlung != null && v2Ab.brutto){
       var bruttoBetrag = v2Ab.brutto || 0;
       var istStorno = bruttoBetrag < 0;
+      // Build 782/803: Klasse 2 (toneworx) UND Klasse 3 (Eigenrechnung) — USt ist
+      // BEREITS im Brutto enthalten (Honorar+Nutzungsrechte+MwSt bzw. Netto+MwSt).
+      // Daher Auszahlung = Brutto − SV, OHNE USt nochmal draufzurechnen.
+      // Bei SESAM (1a/1b) und Studio Hamburg (4) ist Brutto netto-vor-USt → USt obendrauf.
+      // Build 843: nutzt die gemeinsame _inklUst-Erkennung von oben (klasse, Beleg-Nr-Muster
+      // UND mathematischer Selbsttest) — deckt damit auch GVL-Belege ab.
       var klasseIstInklUst = _inklUst;
       var ustImCheck = klasseIstInklUst ? 0 : (v2Ab.ust_betrag || 0);
+      // Build 857: GVL Privatkopie (steuerfrei) — die Verwaltungskosten + deren USt werden
+      // direkt von der Auszahlung einbehalten. Auszahlung = Brutto − einbehaltene Kosten.
+      // Quelle: das Quelldokument (gvl_vwk_netto/ust). Ohne diese Korrektur meldet der
+      // Check fälschlich eine Abweichung in Höhe der Verwaltungskosten.
       var gvlEinbehalt = 0;
       if(v2Ab.steuerfrei && d && (d.gvl_vwk_netto || d.gvl_vwk_ust)){
         gvlEinbehalt = (parseFloat(d.gvl_vwk_netto)||0) + (parseFloat(d.gvl_vwk_ust)||0);
       }
+      // ── Build 1193: eine Formel fuer beide Vorzeichen ────────────────────
+      // Hier stand ein Sonderzweig fuer Stornos: bruttoBetrag + svSumme, weil die
+      // SV-Werte damals auch bei negativen Belegen positiv gespeichert waren und
+      // das Plus den Abzug wieder aufheben musste. Seit Build 1187 tragen sie das
+      // Vorzeichen des Belegs — der Sonderzweig zog seitdem doppelt ab und meldete
+      // Fehlalarme. Beispiel 134/20260803: erwartet wurden −469,11 statt der
+      // richtigen −321,83, das Warndreieck im Jahresabschluss war Unsinn.
+      // Diese Warnung habe ich mit 1187 selbst erzeugt.
+      // Gegen den Bestand geprueft, alle 5 Stornos:
+      //   839/20260302 −344,81 · 528/20120801 −80,25 · 134/20260801 −88,64 ·
+      //   134/20260803 −321,83  → alle vier cent-genau wie auf dem Beleg.
+      //   2144/20251201 bleibt bei 1,65 Differenz, das ist die seit Build 758
+      //   bekannte Rundungsabweichung dieses Belegs, kein Vorzeichenthema.
+      // Fuer die 187 positiven Belege aendert sich nichts, der Storno-Zweig hat
+      // sie nie betroffen.
       var auszErw = bruttoBetrag - svSumme + ustImCheck - (istStorno ? 0 : gvlEinbehalt);
       var diff_a = (v2Ab.auszahlung || 0) - auszErw;
       checks.auszahlung = {
@@ -3500,8 +4203,17 @@ function _konsolidiereDokumentNachV2(dokId){
       checks.auszahlung = { status:'nicht_pruefbar', grund:'Auszahlung fehlt' };
     }
 
+    // (5) Posten-Summe pro GNR (Σ alle Sessions: grundgage + takes×rate) ≈ ab.brutto
     var postenSumme = 0;
     gruppenSessions.forEach(function(s){
+      // Build 1146 (Fix D): gleicher Feldnamen-Bug wie im Pairing-Block —
+      // hier las die Konsistenzprüfung selbst nie den echten Wert und konnte
+      // Faelle wie City of God/The Boys (85 statt 127) deshalb nie als
+      // Abweichung erkennen. Nach dem Fix können hier bei bestehenden,
+      // bereits bestätigten Belegen NEUE Warnungen auftauchen — das sind keine
+      // neuen Fehler, sondern bisher verdeckte, jetzt sichtbar gemachte.
+      // Gleiche Sperre wie im Pairing-Block: bei differenz_geklaert:true nicht
+      // erneut anmahnen, was schon geprueft wurde.
       var _termGeklaertPS = (function(){
         var t = (db.termine||[]).find(function(x){ return x.id === s.terminId; });
         return t && t.differenz_geklaert === true;
@@ -3510,15 +4222,18 @@ function _konsolidiereDokumentNachV2(dokId){
       var sGG = parseFloat(s.grundgage) || 0;
       var sR  = parseFloat(s.take_gage) || 0;
       var sT  = parseInt(s.takes)       || 0;
+      // Bevorzugt expliziter Brutto-Wert pro Session, sonst Posten-Berechnung
       if(sB > 0) postenSumme += sB;
       else postenSumme += sGG + (sT * sR) + (parseFloat(s.sonstige)||0);   // Build 1292
     });
     if(_anteilsNichtPruefbar848){
       checks.posten = { status:'nicht_pruefbar', grund:'Monats-Sammel/Storno ohne Einzel-Anteile im PDF — Posten sind Anzeige-Schätzung' };
     } else if(postenSumme > 0 && v2Ab.brutto){
+      // Build 758 (#4): Storno-aware — Posten sind positiv gespeichert auch bei Storno
       var bruttoAbsP = Math.abs(v2Ab.brutto || 0);
       var istStornoP = (v2Ab.brutto || 0) < 0;
       var diff_p = istStornoP ? (postenSumme - bruttoAbsP) : (postenSumme - (v2Ab.brutto || 0));
+      // Doppelzählungs-Verdacht (auch storno-aware)
       var verdacht_doppelzaehlung = Math.abs(postenSumme - 2*bruttoAbsP) <= TOL;
       checks.posten = {
         status: Math.abs(diff_p) <= TOL ? 'ok'
@@ -3533,6 +4248,14 @@ function _konsolidiereDokumentNachV2(dokId){
       checks.posten = { status:'nicht_pruefbar', grund:'keine Posten-Werte' };
     }
 
+    // (6) Build 1124: TAKE-DECKUNG je Termin.
+    // Warum: Verschmelzen mehrere Positionszeilen eines Belegs faelschlich zu EINER
+    // Session, wandern deren Takes zusammen auf einen Termin. Brutto und USt bleiben
+    // dabei stimmig — nur die Verteilung ist falsch. Kein anderer Check sieht das.
+    // Beleg: VSI 528/20260701 (28.07.2026) — Junction trug 322 Takes, der verknuepfte
+    // Termin 73. Gegen Backup 27.07. geprueft: 127 Junctions mit Takes, genau 1 Treffer
+    // bei Schwelle 20 (2559/20260706, echte Differenz 26 -> 105).
+    // REINE LESEPRUEFUNG — schreibt nichts.
     try{
       var _takeAuff = [];
       junctions_dieser_ab.forEach(function(lnk){
@@ -3558,6 +4281,9 @@ function _konsolidiereDokumentNachV2(dokId){
       }
     }catch(e){ checks.takeDeckung = { status:'nicht_pruefbar', grund:'Take-Vergleich fehlgeschlagen' }; }
 
+    // Build 1291: Termin schon aus anderem Beleg desselben Studios mit gleichem Betrag abgerechnet
+    // (Monats- neben Einzelgutschrift, Realfall Arena 2559/202610 neben 2559/20261001-03). Kein Block,
+    // aber Verdacht wie bei 851: Status "fehler", Toast beim Bestaetigen, Marker in der Jahresuebersicht.
     try{
       var _dblT1291 = [];
       (dbv2.abrechnung_termin_links||[]).filter(function(l){ return l.abrechnung_id===v2Ab.id; }).forEach(function(l){
@@ -3576,11 +4302,13 @@ function _konsolidiereDokumentNachV2(dokId){
       }
     }catch(eD1291){ console.warn('[1291] Termin-Dublette:', eD1291); }
 
+    // Build 851: globales GS-Nr-Duplikat → harter Konsistenz-Fehler
     if(_gsDup851){
       checks.gsNrDuplikat = { status:'doppelzaehlung_verdacht',
         grund:'Beleg-Nr '+belegNr+' existiert bereits aus anderem PDF — mögliche Doppelzählung in Jahresabschluss/USt-VA!' };
     }
 
+    // Gesamt-Status: ok / warnung / fehler
     var hatAbweichung = false, hatDoppelzaehlung = false;
     Object.keys(checks).forEach(function(k){
       if(checks[k].status === 'abweichung') hatAbweichung = true;
@@ -3598,6 +4326,8 @@ function _konsolidiereDokumentNachV2(dokId){
   });
 
   saveV2(dbv2);
+  // Build 1097: geblockte Dubletten melden. Wurde ALLES geblockt -> harter Fehlschlag
+  // (loest den 1091-Toast 'Beleg NICHT verbucht' aus). Teilblock -> eigener Toast.
   if(_dup851Faelle.length){
     if(erstellt===0 && geupdated===0){
       return { ok:false, grund:'Beleg-Nr '+_dup851Faelle.join(', ')+' bereits aus anderem PDF verbucht — NICHT doppelt gebucht. Dokument bitte löschen.' };
@@ -3614,19 +4344,23 @@ function _konsolidiereDokumentNachV2(dokId){
   };
 }
 
+// Zählt wie viele bestätigte Abrechnungs-Dokumente noch NICHT in v2 sind.
 function v2ZaehleUngesynct(){
   var offene = 0;
   (db.dokumente||[]).forEach(function(d){
     if(d.typ!=='abrechn' && d.typ!=='monats_abrechn') return;
     if(!d.bestaetigt) return; // Nur bestätigte Dokumente
+    // Hat dieses Dokument mind. eine zugeordnete Session?
     var hatSessions = (d.sessions||[]).some(function(s){return s.terminId;}) || d.terminId;
     if(!hatSessions) return;
+    // Existiert mind. eine v2-Abrechnung für dieses Dok?
     var v2Count = (dbv2.abrechnungen||[]).filter(function(v){return v.pdf_datei_id===d.id;}).length;
     if(v2Count === 0) offene++;
   });
   return offene;
 }
 
+// Batch: alle bestätigten Abrechnungs-Dokumente durchlaufen
 function v2KonsolidiereBatch(){
   var offene = v2ZaehleUngesynct();
   var vorhanden = (dbv2.abrechnungen||[]).length;
@@ -3680,6 +4414,8 @@ function v2KonsolidiereBatch(){
   rDokumente();
 }
 
+// Auto-Hook: nach erfolgreichem dokBestaetigen/dokBestaetigenMonat automatisch v2-Konsolidierung.
+// Wird aus den Bestätigungs-Funktionen am Ende aufgerufen (try/catch, fail-safe).
 function _autoKonsolidiereNachBestaetigen(dokId){
   try {
     var res = _konsolidiereDokumentNachV2(dokId);
@@ -3687,6 +4423,9 @@ function _autoKonsolidiereNachBestaetigen(dokId){
       console.log('[v2] Auto-Hook: Dok '+dokId+' konsolidiert.',
         res.erstellt+'+', res.geupdated+'upd,', res.linksErstellt+'lnk,', res.gruppen+'grp');
 
+      // Build 743: Verifikation. Konsolidierung sagt "ok", aber kommt der Eintrag
+      // wirklich in dbv2 an? In seltenen Fällen (Race-Condition mit Auto-Navigation)
+      // verlor sich das Schreiben. Hier prüfen + retry-once.
       try {
         var verify = (dbv2.abrechnungen||[]).filter(function(a){return a.pdf_datei_id === dokId;});
         if(verify.length === 0){
@@ -3697,13 +4436,22 @@ function _autoKonsolidiereNachBestaetigen(dokId){
             console.log('[v2] Auto-Hook Retry: erfolgreich');
           } else {
             console.error('[v2] Auto-Hook Retry FEHLGESCHLAGEN', dokId, retry);
+            // Build 1091 (Audit Befund 4): sofort sichtbar machen — hier hat der Nutzer
+            // gerade bestaetigt und schaut hin. Kein Merker noetig (laeuft nur einmal).
             try{ showToast('\u26a0 Beleg NICHT verbucht'+(retry&&retry.grund?' — '+retry.grund:'')); }catch(_t){}
           }
         }
       } catch(verifyE){ console.warn('[v2] Auto-Hook Verify-Fehler', verifyE); }
 
+      // Build 845: GVL Privatkopie — Verwaltungskosten-Ausgabe EINMALIG vorschlagen.
+      // Vorsteuer 0 (bei USt-freien Einnahmen nicht abziehbar, §15 Abs. 2 UStG — StB 06/2026).
+      // Kein Dauerknopf: Dialog erscheint nur beim Bestätigen, _gvlVwkAusgabeId verhindert Doppel.
       try {
         var _dG = (db.dokumente||[]).find(function(x){return x.id===dokId;});
+        // Build 856: Doppelschutz erweitert — neben dem Dok-Marker (_gvlVwkAusgabeId)
+        // auch prüfen, ob bereits eine GVL-Verwaltungskosten-Ausgabe für DIESELBE
+        // Beleg-Nr existiert. Nötig, weil nach Rückgängig+Neu der Dok-Marker fehlt,
+        // die alte Ausgabe aber liegen bleiben kann → sonst doppelte Buchung.
         var _gvlBnr = _dG && _dG.gutschrift_nr ? String(_dG.gutschrift_nr) : '';
         var _schonDa = (db.ausgaben||[]).some(function(x){
           return x.ausgabe_kat_raw==='gvl_verwaltung' &&
@@ -3729,6 +4477,7 @@ function _autoKonsolidiereNachBestaetigen(dokId){
         }
       } catch(gvlE){ console.warn('[845] GVL-VWK-Vorschlag', gvlE); }
 
+      // Build 738: Konsistenz-Toast bei Abweichungen
       try {
         var meineAbs = (dbv2.abrechnungen||[]).filter(function(a){return a.pdf_datei_id === dokId;});
         var probleme = [];
@@ -3754,11 +4503,14 @@ function _autoKonsolidiereNachBestaetigen(dokId){
           }
         });
         if(probleme.length && typeof showToast === 'function'){
+          // Etwas länger als normal anzeigen, damit man das lesen kann
           showToast('⚠ Achtung: '+probleme.slice(0,2).join(' · ')+(probleme.length>2?' · …':''));
         }
       } catch(toastE){ console.warn('[v2] Konsistenz-Toast fehlgeschlagen', toastE); }
     } else if(res){
       console.warn('[v2] Auto-Hook übersprungen:', res.grund);
+      // Build 1091 (Audit Befund 4): "uebersprungen" heisst KEIN dbv2-Eintrag. Bei einem
+      // gerade bestaetigten Abrechn-Dokument ist das ein Verbuchungsfehler, kein Detail.
       try{
         var _d91=(db.dokumente||[]).find(function(x){return x.id===dokId;});
         if(_d91 && _d91.bestaetigt && (_d91.typ==='abrechn'||_d91.typ==='monats_abrechn')){
@@ -3768,11 +4520,21 @@ function _autoKonsolidiereNachBestaetigen(dokId){
     }
   } catch(e){
     console.error('[v2] Auto-Hook Fehler:', e);
+    // Niemals Exception hochbubbeln — der alte Pfad soll weiterlaufen
   }
+  // Build 837: aktive Ansicht sofort auffrischen (Beleg ohne Umweg sichtbar)
   try { _refreshNachKonsolidierung(); } catch(e){}
 }
 
+// ═══════════════════════════════════════════════════════════════
+// PHASE 1B — LESE-HELPER FÜR v2-SCHEMA
+// ═══════════════════════════════════════════════════════════════
+// Werden ab jetzt von allen UI-Funktionen benutzt, die Abrechnungs-
+// Informationen zu einem Termin anzeigen. Fallback auf alte db
+// wenn v2 noch keine Junction hat.
 
+// Findet alle v2-Junctions für einen Termin (kann mehrere sein, wenn
+// ein Termin über mehrere Abrechnungen abgedeckt ist — selten).
 function v2JunctionsForTermin(terminId){
   if(!terminId || !dbv2 || !dbv2.abrechnung_termin_links) return [];
   return dbv2.abrechnung_termin_links.filter(function(l){
@@ -3780,11 +4542,16 @@ function v2JunctionsForTermin(terminId){
   });
 }
 
+// Zu einer Junction die zugehörige v2-Abrechnung holen
 function v2AbrechnungById(abId){
   if(!abId || !dbv2 || !dbv2.abrechnungen) return null;
   return dbv2.abrechnungen.find(function(a){return a.id === abId;}) || null;
 }
 
+// Build 865: Zahl-Status eines Termins aus dbv2 ableiten (statt db.termine.status).
+//  'bezahlt'     = mind. ein verknüpfter Beleg hat einen zahlungs_datum-Anker
+//  'abgerechnet' = Beleg(e) verknüpft, aber noch keiner verankert
+//  'offen'       = kein Beleg verknüpft (noch nicht abgerechnet)
 function _terminZahlStatus(terminId){
   var links = v2JunctionsForTermin(terminId);
   if(!links.length) return 'offen';
@@ -3798,13 +4565,27 @@ function _terminZahlStatus(terminId){
   return bezahlt ? 'bezahlt' : (abgerechnet ? 'abgerechnet' : 'offen');
 }
 
+// Primärer Lese-Zugriff: Gibt pro Termin die "Sicht" zurück, die UIs brauchen.
+// Struktur: {
+//   istAbgerechnet: bool,
+//   istTeilVonSammel: bool,         // Abrechnung hat noch andere Termine
+//   anzahlTermineInSammel: int,
+//   brutto_anteil: Einzel-Brutto dieses Termins
+//   grundgage, takegage, takes: aus der Session
+//   tarif_erkannt: "TV"/"Streaming"/"Kino"/"individuell"/null
+//   berechnung_check: "ok"/"abweichung"/null
+//   ab: die v2-Abrechnung selbst (oder null)
+// }
+// Fallback: wenn keine v2-Daten, liest aus db.abrechnungen.
 function v2TerminView(terminId){
   var junctions = v2JunctionsForTermin(terminId);
   if(junctions.length === 0){
+    // Fallback auf alte Struktur — liefert minimales View
     var altAb = (db.abrechnungen||[]).find(function(a){
       return a.terminId === terminId && !a._nurMarker;
     });
     if(!altAb){
+      // noch nicht abgerechnet
       return { istAbgerechnet:false, quelle:'none' };
     }
     return {
@@ -3823,9 +4604,11 @@ function v2TerminView(terminId){
     };
   }
 
+  // v2-Pfad: primäre Junction nehmen (bei seltenen Doppelverknüpfungen die erste)
   var junction = junctions[0];
   var ab = v2AbrechnungById(junction.abrechnung_id);
 
+  // Wie viele Termine teilen sich diese Abrechnung?
   var alleJunctionsDerAb = ab
     ? (dbv2.abrechnung_termin_links||[]).filter(function(l){
         return l.abrechnung_id === ab.id;
@@ -3836,6 +4619,8 @@ function v2TerminView(terminId){
     istAbgerechnet:       true,
     istTeilVonSammel:     alleJunctionsDerAb.length > 1,
     anzahlTermineInSammel: alleJunctionsDerAb.length,
+    // Build 737: null bewusst durchreichen — kein 0-Fallback, sonst falsche
+    // "Differenz"-Anzeige im Termin-Detail (wenn PDF keinen Anteil ausweist)
     brutto_anteil:        (junction.brutto_anteil_display!=null && junction.brutto_anteil_display!=='')
                             ? parseFloat(junction.brutto_anteil_display) : null,
     grundgage:            parseFloat(junction.grundgage_anteil) || null,
@@ -3843,6 +4628,10 @@ function v2TerminView(terminId){
     takes:                parseInt(junction.takes_anteil) || null,
     tarif_erkannt:        junction.tarif_erkannt || null,
     berechnung_check:     junction.berechnung_check || null,
+    // Build 1155: Marker, ob die Junction schon mit der neuen Prueflogik
+    // geschrieben wurde. Alt-Junctions (vor 1155) haben den Key nicht und
+    // tragen noch die ungefilterten Werte — deren Warnung wird nicht gezeigt,
+    // bis der Beleg einmal neu konsolidiert ist.
     _checkNeu:            Object.prototype.hasOwnProperty.call(junction, 'check_grund'),
     ab:                   ab,
     junction:             junction,
@@ -3850,6 +4639,7 @@ function v2TerminView(terminId){
   };
 }
 
+// Zählt wie viele Termine im Jahr mindestens eine v2-Junction haben
 function v2ZaehleAbgerechneteTermine(jahr){
   if(!dbv2 || !dbv2.abrechnung_termin_links) return 0;
   var idsInJahr = {};
@@ -3863,19 +4653,30 @@ function v2ZaehleAbgerechneteTermine(jahr){
   return Object.keys(abgerechnet).length;
 }
 
+// ═══════════════════════════════════════════════════════════════
 
+// ── MIGRATION: bestätigte Dokumente + _archivLog → importedFiles ────────
 (function(){
   if(!db.importedFiles) db.importedFiles = [];
+  // Reset-Flag: überspringt Migration einmalig (nach importedFilesReset())
   if(db._importedFilesResetDone){
     db._importedFilesResetDone = false;
     save(db); // Build 1085 (Audit Befund 6): vorher setItem('synchron_db') — toter Key, verdoppelte bei jedem Start die Speicherbelegung
     return; // Migration überspringen — importedFiles bleibt leer
   }
+  // Build 853 (Revert von 849): Migration läuft wieder bei JEDEM Start — sie ist die
+  // selbstheilende Säule der Invariante "einmal eingepflegt = nie wieder in der Pipeline".
+  // Quellen: bestätigte Dokumente, _archivLog, Termine. Un-eingepflegte Dateien stehen
+  // nie auf der Liste, deren Re-Upload nach Pipeline-Löschung war nie betroffen.
+  // Der 849-Gedanke (Re-Import bestätigter, gelöschter Dateien für Reparaturen) ist seit
+  // Archiv-Schalter + editierbaren Belegen (840/841) obsolet — Korrektur statt Re-Import.
+  // Schritt 1: bestätigte Docs MIT Kalendertermin eintragen — Regel: terminId erforderlich
   (db.dokumente||[]).forEach(function(d){
     if(d.bestaetigt && d.terminId && d.dateiname && db.importedFiles.indexOf(d.dateiname) < 0){
       db.importedFiles.push(d.dateiname);
     }
   });
+  // Schritt 2: _archivLog eintragen — nur Einträge mit terminId (seit Build 455 garantiert)
   (db._archivLog||[]).forEach(function(e){
     if(e.terminId && e.dateiname && e.dateiname.length > 5 && db.importedFiles.indexOf(e.dateiname) < 0){
       db.importedFiles.push(e.dateiname);
@@ -3886,9 +4687,12 @@ function v2ZaehleAbgerechneteTermine(jahr){
   save(db); // Build 1085 (Audit Befund 6): vorher setItem('synchron_db') — toter Key, verdoppelte bei jedem Start die Speicherbelegung
 })();
 
+// ── MIGRATION: _dispoDateiname + abrechn_dateiname für alte Termine nachfüllen ──
+// Läuft bei jedem Start — idempotent, nur fehlende Werte werden gesetzt
 (function(){
   var changed = false;
   (db.termine||[]).forEach(function(t){
+    // _dispoDateiname fehlt — über db.dokumente suchen
     if(!t._dispoDateiname){
       var dispoDok = (db.dokumente||[]).find(function(d){
         return (d.typ==='dispo') && (d.terminId===t.id || (t.dokIds&&t.dokIds.indexOf(d.id)>=0));
@@ -3902,15 +4706,19 @@ function v2ZaehleAbgerechneteTermine(jahr){
         t._dispoDateiname = dispoDok.dateiname; changed=true;
       }
     }
+    // abrechn_dateiname fehlt — über db.abrechnungen suchen
     if(!t.abrechn_dateiname && t.abId){
       var ab = (db.abrechnungen||[]).find(function(a){return a.id===t.abId;});
       if(ab && ab.dateiname){ t.abrechn_dateiname = ab.dateiname; changed=true; }
     }
+    // Build 712: Split-PDF-Fix — t.abId leer, aber Abrechnung existiert über terminId
+    // Passiert bei Multi-Seiten-PDFs wenn Split-Navigation die abId-Verknüpfung verliert
     if(!t.abId){
       var abByTerm = (db.abrechnungen||[]).filter(function(a){
         return a.terminId===t.id && !a._nurMarker;
       });
       if(abByTerm.length){
+        // Aktuellsten nehmen
         abByTerm.sort(function(a,b){ return (b.erstelltAm||'') < (a.erstelltAm||'') ? -1 : 1; });
         var abFix = abByTerm[0];
         t.abId = abFix.id;
@@ -3918,8 +4726,12 @@ function v2ZaehleAbgerechneteTermine(jahr){
         changed = true;
       }
     }
+    // Build 713: Termin hat brutto_termin + KV/RV/PV am Termin, aber keine db.abrechnungen
+    // Passiert durch _skipAbCreate-Pfad im Peek-Flow (Split-PDF-Bug).
+    // Keine Zahlen-Erfindung: alle Werte waren bereits am Termin gespeichert aus dem PDF.
     if(false /* Build 898: Self-Healing-Legacy-Rebuild stillgelegt — dbv2 ist maßgeblich */ && !t.abId && parseFloat(t.brutto_termin) > 0){
       if(!db.abrechnungen) db.abrechnungen = [];
+      // Build 714: Dateiname aus _archivLog rekonstruieren wenn nicht direkt am Termin
       var _dateinameReco = t.abrechn_dateiname || '';
       if(!_dateinameReco && db._archivLog){
         var _archEntry = db._archivLog.find(function(e){
@@ -3955,6 +4767,8 @@ function v2ZaehleAbgerechneteTermine(jahr){
   if(changed) save(db); // Build 1085 (Audit Befund 6): vorher setItem('synchron_db') — toter Key, verdoppelte bei jedem Start die Speicherbelegung
 })();
 
+// Build 718: Dedup-Startup — wenn mehrere Non-Marker-Records pro Termin existieren,
+// Master (brutto > 0 + hat SV) behalten, andere löschen
 (function(){
   if(!db.abrechnungen || !db.termine) return;
   var changed = false;
@@ -3967,6 +4781,7 @@ function v2ZaehleAbgerechneteTermine(jahr){
   Object.keys(byTermin).forEach(function(tid){
     var recs = byTermin[tid];
     if(recs.length < 2) return;
+    // Master bevorzugen: _isMultiMaster oder höchster brutto oder neustes erstelltAm
     recs.sort(function(a,b){
       if(a._isMultiMaster && !b._isMultiMaster) return -1;
       if(!a._isMultiMaster && b._isMultiMaster) return 1;
@@ -3977,11 +4792,15 @@ function v2ZaehleAbgerechneteTermine(jahr){
     var keep = recs[0];
     var drop = recs.slice(1).map(function(r){return r.id;});
     db.abrechnungen = db.abrechnungen.filter(function(a){ return drop.indexOf(a.id) < 0; });
+    // Termin auf keep setzen
     var _t = (db.termine||[]).find(function(x){return x.id===tid;});
     if(_t) _t.abId = keep.id;
     changed = true;
   });
 
+  // ── Build 806: Termin-Dateinamen via dbv2-Kette nachfüllen ──
+  // Idempotent: setzt t.abrechn_dateiname nur wenn leer.
+  // Kette: termin_id → abrechnung_termin_links → abrechnungen.pdf_datei_id → dokumente.dateiname
   if(dbv2 && dbv2.abrechnung_termin_links && dbv2.abrechnungen){
     var dbv2RepReichweite = 0, dbv2RepGesetzt = 0;
     (db.termine||[]).forEach(function(t){
@@ -4005,20 +4824,31 @@ function v2ZaehleAbgerechneteTermine(jahr){
   if(changed) save(db); // Build 1085 (Audit Befund 6): vorher setItem('synchron_db') — toter Key, verdoppelte bei jedem Start die Speicherbelegung
 })();
 
+// ── API-KEY SYNC: db.profil.apiKey ↔ localStorage ────────────────
 (function(){
   var fromStorage = localStorage.getItem('anthropic_api_key')||'';
   var fromDb = (db.profil&&db.profil.apiKey)||'';
   if(fromDb && !fromStorage){
+    // db hat Key, localStorage nicht → in localStorage schreiben
     try{localStorage.setItem('anthropic_api_key', fromDb);}catch(e){}
     _memKey = fromDb;
   } else if(fromStorage && !fromDb){
+    // localStorage hat Key, db nicht → in db schreiben
     if(!db.profil) db.profil={};
     db.profil.apiKey = fromStorage;
     save(db);
   }
+  // beide haben Key → db gewinnt (aktueller)
   if(fromDb) { _memKey = fromDb; }
 })();
 
+// ── BUILD-NUMMER (fest, wird von Claude erhöht beim Speichern) ─
+// Build 1215/1217: Beta-Kennung. Die Einstiegsseite (tobi-….html) leitet auf
+// synchronik.html?beta=Tobi weiter. Build 1217: Die Kennung kommt aus dem URL-
+// Parameter, weil iOS Home-Bildschirm-Apps einen eigenen Speicher haben und das,
+// was Safari vorher abgelegt hat, dort nicht sehen. Ohne Web-App-Manifest nimmt
+// iOS die aktuelle Adresse samt ?beta=… als Start-Adresse des Icons, der Parameter
+// kommt also bei jedem Start mit. Nur Buchstaben, max. 20 Zeichen.
 window._BETA_TESTER = (function(){
   try{
     var p = new URLSearchParams(location.search).get('beta');
@@ -4028,7 +4858,736 @@ window._BETA_TESTER = (function(){
 })(); // BETA-KENNUNG
 (function(){
   var elH = document.getElementById('heute-build-nr');
+  // Build 842: Analyse-Prompt kennt jetzt GVL — GVL-Auszahlungsmitteilungen werden als
+  // EINNAHME (nie Ausgabe) erkannt, Studio=GVL, Beträge aus dem unteren Block
+  // (Zwischensumme/USt/Auszahlungsbetrag) statt der Verteilungsjahr-Summe; Privatkopie-
+  // Sonderfall (USt-frei + 19% Verwaltungskosten) wird geflaggt statt geraten.
+  // Build 843: Konsistenz-Check versteht "Brutto inkl. USt" (Klasse 2/3, GVL, Eigen-
+  // rechnungen) — gemeinsame _inklUst-Erkennung (klasse, Beleg-Nr-Muster, mathematischer
+  // Selbsttest mit Cent-Toleranz). Behebt Fehlalarme bei 202527500, 01/02/03-2026.
+  // Build 844: USt-frei (0%) — Schalter im Beleg-Detail (d.ust_frei), fließt durch die
+  // Konsolidierung (steuerfrei, ust=0, Basis=Brutto), eigene Zeile "steuerfreie Umsätze"
+  // in USt-VA + Phase 7. Für GVL Privatkopie (EuGH/§§54 UrhG), Vorgabe StB 06/2026.
+  // Build 845: GVL Privatkopie vollautomatisch — KI liefert ust_frei + Verwaltungskosten,
+  // Pipeline setzt das Flag, nach Bestätigen einmaliger Dialog "Verwaltungskosten als
+  // Ausgabe (Vorsteuer 0) anlegen?". Kein manueller Schalter mehr nötig (bleibt als Korrektur).
+  // Build 846: Match-Engine erkennt GVL-Beleg-Nrn (9-stellig "20…", nur bei "GVL" im VZ) —
+  // Sammelzahlung 4.880,02 (Beleg 202527500/501) wird matchbar: beide gebucht → GS-NR-SAMMEL 100%,
+  // nur einer gebucht → GS-NR-DIFF/LUECKE als Hinweis, kein falscher Anker.
+  // Build 847: Jahresabschluss-Anker = ZUFLUSS (§11 EStG) — bezahlte Belege zählen im
+  // Jahr des Zahlungseingangs (Dez-2025-Gutschriften, bezahlt Jan 2026 → EÜR 2026).
+  // Unbezahlte: vorläufig nach Ausstellung einsortiert, separat als "offen" ausgewiesen,
+  // zählen NICHT zur EÜR-Summe. Kachel + Tabellen-Summen entsprechend getrennt.
+  // Build 848: Konsistenz-Check — bruttoSumme/posten bei K1b-Monats-Sammeln und Storni
+  // ohne explizite Einzel-Anteile auf "nicht prüfbar" (Termin-Anteile sind Anzeige-
+  // Ableitungen, kein PDF-Vergleichswert). Behebt Warnungen 839/20260302, 2559/202603,
+  // 2229/202603 nach Re-Konsolidierung ("Reparieren" oder erneutes Bestätigen).
+  // Build 849 (Issue #21): Datei-Sperre repariert — (1) importedFiles-Migration läuft
+  // nur noch EINMAL statt bei jedem Start (kein Re-Lock gelöschter Pipelines aus
+  // _archivLog mehr), (2) "✕ Alle" + beide Einzel-Löschungen geben Dateinamen über
+  // zentralen Helper frei (Multi-Doc-aware: gesperrt bleibt nur, was noch ein
+  // bestätigtes Teil-Dokument hat). Re-Upload ohne Umbenennen.
+  // Build 850: 849-Regression gefixt — eingepflegte DISPOS (Termin-Link statt
+  // "bestaetigt") tauchten nach Pipeline-Löschung beim Ordner-Scan wieder auf.
+  // Freigabe jetzt nur, wenn weder ein bestätigtes Dokument noch ein Termin
+  // (_dispoDateiname/abrechn_dateiname) die Datei kennt.
+  // Build 851 (Integritäts-Audit): (1) _archiveDateiname stempelt den Dateinamen
+  // SOFORT am Termin — schließt die Same-Session-Lücke (Pipeline-Löschung direkt
+  // nach Einpflege gab fälschlich frei). (2) Globaler GS-Nr-Duplikatschutz in der
+  // Konsolidierung: gleiche Beleg-Nr aus anderem PDF → Konsistenz-FEHLER statt
+  // stiller Doppelzählung in Jahresabschluss/USt-VA.
+  // Build 852: Scan-Dedup hat jetzt DREI Quellen — importedFiles + bestätigte Docs
+  // + Termine (_dispoDateiname/abrechn_dateiname). Symmetrisch zur Freigabe-Regel;
+  // heilt Dispos, die durch die 849/850-Lücke von der Sperrliste gerutscht waren.
+  // Build 853: REVERT des 849-Kerns — die importedFiles-Migration läuft wieder bei
+  // jedem Start (selbstheilende Invariante: einmal eingepflegt = nie wieder Pipeline).
+  // Tims Analyse war korrekt: 849 löste ein obsoletes Problem (Re-Import zur Reparatur)
+  // und schwächte dafür die Säule. Sofort-Stempel (851), dritte Scan-Quelle (852) und
+  // GS-Nr-Duplikatschutz (851) bleiben als zusätzliche Sicherungen erhalten.
+  // Build 854: GVL-Privatkopie-Prompt liefert jetzt ein explizites Ausgabe-JSON-Beispiel
+  // mit ust_frei/gvl_verwaltungskosten — vorher stand das Feld nur im Fließtext und die
+  // KI gab es nicht aus (ust_frei kam als undefined an → Flag blieb "aus", kein
+  // Verwaltungskosten-Dialog). Jetzt setzt die KI das Flag selbst beim Analysieren.
+  // Build 855: Tippfehler "Rükgängig" -> "Rückgängig" im Undo-Button korrigiert.
+  // Build 856: GVL-Verwaltungskosten-Doppelbuchung verhindert — Dialog prueft jetzt auch
+  // auf bereits existierende Ausgabe gleicher Beleg-Nr; Undo loescht die zugehoerige
+  // Ausgabe mit. Behebt Doppel nach Rueckgaengig+Neu-Bestaetigen.
+  // Build 857: Auszahlungs-Check beruecksichtigt bei steuerfreien GVL-Belegen die
+  // einbehaltenen Verwaltungskosten (Auszahlung = Brutto - Einbehalt). Behebt die
+  // falsche Warnung bei 202527501 (Diff 1039,27 = Verwaltungskosten).
+  // Build 858: USt-VA-EXPORT auf dbv2 umgestellt (Cutover-Rest) — las vorher Legacy
+  // db.termine/db.abrechnungen und zeigte bei dbv2-Belegen/GVL ohne Termin ueberall 0,00.
+  // Jetzt gleiche Quelle wie die Anzeige, inkl. steuerfreie-Umsaetze-Zeile + Art-Spalte.
+  // Build 859: VA-Export komplett neu als PDF im Steuerberater-Stil — nach BANK-EINGANG
+  // gruppiert (zahlungsgruppen: gegenpartei/valuta/betrag -> beleg_ids), Einzel-Gutschriften
+  // mit Brutto/Satz/USt/Auszahlung + Sigma je Eingang, Monats-Zusammenfassung 7/19/SH/frei,
+  // Ausgaben-Detail. jsPDF A4 + iOS-Share. Validiert cent-genau gegen Steuerberater-Aufstellung.
+  // Build 860: Σ-Glyph im VA-PDF-Export durch "Summe" ersetzt — jsPDF/Helvetica kennt
+  // kein Σ und rendert es als "£". Betraf die Summenzeile je Zahlungseingang.
+  // Build 861: Kachel + View "Zahlungseingänge" (rZahlungsEingaenge) entfernt — Funktion
+  // war defekt (ReferenceError auf undefinierte Variable 'zahl', crashte beim Öffnen) und
+  // funktional redundant: Holvi-Eingänge laufen über Kontoabgleich + Bank-Abgleich/Match-
+  // Engine (dbv2). Toter Legacy-Lesepfad auf db.zahlungen entfernt (Kachel/View/Fn/Route).
+  // Build 862: GVL-Bank-Eingänge laufen jetzt durch den universellen Match-Resolver
+  // (vorher hart auf 'deferred' → kein Anker). GVL-Sammelzahlung matcht als GS-NR-SAMMEL
+  // gegen die Auszahlungs-Summe der GVL-Belege (deckt Verwaltungskosten-Einbehalt + USt-
+  // frei) und stempelt zahlungs_datum=Geldeingang auf alle Belege → fließt korrekt in die
+  // USt-VA (steuerfreie 501 separat). Typ-agnostischer Anker, gilt für alle künftigen GVL.
+  // Build 863: Mahnwesen → dbv2. Renderer, Badge (Startup + Laufzeit) und Mahn-Mail lesen
+  // jetzt dbv2-Belege; "bezahlt" = zahlungs_datum-Anker (Match-Engine) statt db.termine.
+  // status. Eine Forderung = ein Beleg (Sammel erzeugt eine statt mehrerer Mahnungen);
+  // K4/GVL ausgenommen. Damit ist die alte Holvi-Bestätigung als Bezahlt-Quelle abgelöst —
+  // letzter Finanz-Legacy-Renderer auf dbv2; die parallele Bank-Karten-Ansicht wird ersetzbar.
+  // Build 864: Zahlungsdauer-Statistik (Analyse → Zahlung) auf dbv2 umgestellt — las
+  // vorher db.termine.status/zahlungDatum (Legacy, wird nicht mehr gepflegt → "keine
+  // Daten" trotz gesetzter Anker). Jetzt pro Beleg: ausstellungs_datum → zahlungs_datum,
+  // gruppiert nach Abrechner, Jahr-Filter nach Zahlungseingang. Letzter Statistik-
+  // Renderer auf dem alten Termin-Status-Pfad.
+  // Build 865: "BEZAHLT/OFFEN/ABGR." in Einnahmen-Hero UND Verdienstübersicht lasen
+  // t.status (Legacy, nicht mehr gepflegt → BEZAHLT 0,00). Beide nutzen jetzt
+  // _terminZahlStatus() = dbv2-Ableitung (verknüpfter Beleg mit zahlungs_datum-Anker →
+  // bezahlt). Rein automatisch aus den Match-Ankern, kein manuelles Setzen mehr nötig.
+  // Build 866: Jahresabschluss-Übersicht zeigte verankerte Termine gelb ("abgr.") statt
+  // grün — las t.status (Legacy) für die bezahlt-Ampel. Jetzt _terminZahlStatus (dbv2).
+  // Konsistent mit Termin-Ampel (827), Mahnwesen (863), Statistik (864), Header (865).
+  // Build 867: Alte Bank-Karten-Ansicht (rHolviAbgleich) abgeschaltet — Legacy-Karten +
+  // "Bestätigen"-Schreibpfad (t.status/db.zahlungen) raus. Bank-Abgleich läuft nur noch
+  // über die Match-Engine v6 (dbv2-Anker); die View bleibt Schaltzentrale für Match-Engine
+  // + Phase-7-Vergleich. Beseitigt die widersprüchliche DIFFERENZ/PASST-Parallelwelt.
+  // Build 868: Mahn-Mail freundlicher/kollegialer formuliert — Nachfrage statt Mahnung,
+  // raeumt ein, dass der Fehler auch beim Absender liegen koennte (Zahlung evtl. nur
+  // nicht zugeordnet). Bittet um Klaerung/Pruefung statt auf §271a-Frist zu pochen.
+  // Build 869: Mahn-Mail gekuerzt (Tims Fassung) — ohne Eigenfehler-Satz, knappe Nachfrage.
+  // Build 870: Mahn-Mail mit echten Umlauten (ä/ö/ü) statt ue/ae/oe — mailto URL-codiert,
+  // moderne iOS-Mail zeigt Umlaute korrekt.
+  // Build 871: Studio-Email-Matching für Mahnmail rechtsform-/sonderzeichen-tolerant —
+  // findet Eintrag auch bei abweichendem Rechtsform-Zusatz; längster Key gewinnt.
+  // Build 872: Mahntext 'bisher' → 'leider keinen Zahlungseingang'.
+  // Build 873: 'Gemahnt'-Markierung im Mahnwesen. Knopf '✓ Gemahnt' stempelt heutiges
+  // Datum ins Mahn-Log (db.mahnLog, keyed by Gutschrift-Nr — stabil ueber Re-Analyse).
+  // Kachel zeigt 'Gemahnt am …' bzw. 'N× gemahnt · zuletzt …'. Keine Auto-Markierung beim
+  // Mailversand (mailto liefert keine Rueckmeldung). Sortierung/Optik unveraendert.
+  // Build 874: Gemahnt-Button zustandsabhaengig — ungemahnt grau/unauffaellig (Brief-
+  // Pfeil), nach Klick gruen + Label 'Gemahnt am …' erscheint. Erneutes Tippen zaehlt hoch.
+  // Build 875: Gemahnt-Button Tap = markieren / Long-Press (500ms) = letzten Eintrag
+  // zuruecknehmen (Korrektur bei Fehlklick). Scroll-Schutz, kein Doppel-Trigger.
+  // Build 876: USt-VA rechnet Vorsteuer per Default NICHT monatlich ab (Jahresende-
+  // Sammeleinreichung via Rex) — Zahllast = reine USt. Ausgaben bleiben erfasst + im PDF
+  // gelistet mit Hinweis 'z. Jahresende, hier nicht abgezogen'. Schalter
+  // db.profil.vorsteuerMonatlich=true stellt auf monatlichen Abzug zurueck.
+  // Build 877: VA-PDF-Farben ans App-Schema angepasst — lila Box→Creme (239,230,208),
+  // lila Linien/Zahllast-Text→App-Blau (43,111,212).
+  // Build 878: VA-PDF-Layout — Zusammenfassungs-Box-Höhe dynamisch (Zahllast wurde von
+  // Linie/Box-Kante angeschnitten), mehr Abstand Trennlinie↔Zahllast; Ausgaben-
+  // Beschreibung mit echtem Zeilenumbruch (splitTextToSize) + Pfeil-Symbole→'-'.
+  // Build 879: Einnahmen&Analyse — Tabs Studio/Monat/Produktion lasen noch t.status
+  // (Legacy → alles 'offen', widersprach dem dbv2-Hero). Jetzt durchgaengig
+  // _terminZahlStatus (dbv2-Anker). Vervollstaendigt den 865/866-Cutover dieser Ansicht.
+  // Build 880: Jahres-Vorsteuer-Aufstellung (Button 'VSt-Jahr' im USt-Header) — alle
+  // Betriebsausgaben des Jahres nach Monat gruppiert + Vorsteuer-Gesamtsumme, als PDF
+  // für Rex zur USt-Jahreserklärung (da Vorsteuer monatlich nicht abgezogen wird).
+  // Build 881: Eigenrechnungs-Differenz-Fix. Manuell eingetragene Eigenrechnungen
+  // (Gutschrift z.B. 05/2026, KONTERFEI Voice Over) hatten kein klasse='3' und MwSt
+  // in ab.mwst statt ab.ust_betrag → unechte Differenz in Hoehe der MwSt. Jetzt an
+  // Datensignatur (brutto=netto+mwst) erkannt; MwSt fuer Vergleich rausgerechnet.
+  // Build 882: Buchhaltungs-Quick-Box ('Aktuelles Jahr' Offen/Bezahlt) las noch
+  // t.status → Bezahlt blieb 0. Jetzt _terminZahlStatus (dbv2). Wie Build 879.
+  // Build 883: Cutover-Abschluss der ANZEIGE-Leser. Letzte 5 t.status-Leser, die
+  // sichtbare Werte/Farben falsch machten, auf _terminZahlStatus (dbv2): Jahres-
+  // abschluss-Bezahlt-Zahl, renderAbRow-Ampel, rAbrechnungen-Summen + -Farbe,
+  // updateBadge-Zaehler. Verbleibende t.status-Leser sind Schreiber/Import/Migration/
+  // Match-Logik/toter Code (kein Anzeige-Effekt) + Rechnungen (eigenes Objekt).
+  // Build 884: Daten-Check Regel 5b entfernt — obsolete Legacy-Sync-Pruefung
+  // (dbv2-Zahlstatus vs. t.status), die nach dem Cutover fuer jeden bezahlten
+  // Termin falsch-positiv ausloeste. Echte Konsistenzregeln (1-5) bleiben.
+  // Build 885: Daten-Check-Kategorien disjunkt — 'Fehlender Brutto-Anteil' wurde
+  // doppelt gelistet (Datenstruktur UND Finanzzahlen), weil die Filter 'Fehlender'
+  // und 'Brutto' beide matchten. Jetzt Prioritaet Struktur→Finanz→Sonstiges.
+  // Build 886: Mehrfach-Gutschrift-Split. PDFs mit mehreren eigenstaendigen Einzel-
+  // Gutschriften (SESAM-Stil, z.B. Oxygen Dr. Stone 4× GS 601-604) wurden bisher zu
+  // EINER Abrechnung aggregiert, weil der Session-Split nur bei typ=monats_abrechn lief.
+  // Jetzt auch bei typ=abrechn — Schutz (>1 Session, alle mit brutto+auszahlung) un-
+  // veraendert; Arena/VSI-Monats-Sammler + Einzelbelege verhalten sich exakt wie zuvor.
+  // Build 908 (Design D1): Zen-Fundament. Neue :root-Palette (Washi, Sumi,
+  // Kiefer-Akzent, Indigo-KI) mit Alias-Mapping der alten Variablennamen —
+  // alle var()-Verweise greifen automatisch. Zentrales CSS: Hairlines (1px)
+  // statt 2px-Border, Toy-Schatten entfernt, font-weight 800/900→600,
+  // Serif-Titel (Shippori Mincho, iOS-Fallback Hiragino Mincho), FAB/Segmente
+  // Sumi statt Signalrot, Nav-Akzent Kiefer, Semantik gedämpft (Ziegel/Ocker/
+  // Kiefer) statt gestrichen — Konsistenz-Ampeln bleiben unterscheidbar.
+  // NUR CSS + diese Zeile; keine JS-Logik, keine Datenpfade. Inline-Hex in
+  // JS-generierten Views (Kontoabgleich, USt, Details) folgt screenweise D4-D6.
+  // Build 909 (Design D2): Profil-Reskin. Statisches view-profil-Markup neu:
+  // Emojis/Icon-Kacheln raus, 3 Gruppen (Einrichtung / Sicherung & Berichte /
+  // Werkzeuge) mit Zen-Labels, Titel+Subzeile statt Langtext. Alle 7 Status-IDs,
+  // profil-avatar/-name/-beruf, backup-import-input und saemtliche onclick-
+  // Handler 1:1 erhalten (verifiziert). Jahresabschluss/Sozialabgaben bleiben
+  // bis zum Nav-Umbau (910) hier. Keine JS-Aenderung ausser dieser Zeile.
+  // Build 910 (Design D3, Struktur): Nav 5→4 (Heute · Termine · Buch · Profil,
+  // SVG-Line-Icons statt Emojis). Neuer Heute-Screen rHeute() — rein lesende
+  // Aggregation: Zen-Status (Vormonat-Zahllast aus _mev7Buckets/_mev7Vorsteuer,
+  // exakt die Phase-7-Quellen der USt-View), offene Eingaenge (_holviOffenCount),
+  // unbestaetigte Pipeline, naechste 3 Drehtage. Buch-Hub neu: Bewegung/Übersicht/
+  // Werkzeuge; Kontoabgleich→„Zahlungen“, Mahnwesen→„Offene Honorare“; USt-VA
+  // entgraben (eigene Row), Jahresabschluss aus Profil ins Buch umgezogen (Row+
+  // Zurueckpfeil). Dokumente/GVL: Tab weg, via Buch erreichbar, Zurueck→Buch.
+  // Badge-Politik A: updateBuchBadge() = Pipeline + offene Eingaenge, einziger
+  // nav-buch-badge-Schreiber; _updateMahnBadge nur noch Row-Badge. KEINE
+  // Datenpfad-/Berechnungslogik geaendert — nur Navigation, Markup, Aggregat-Anzeige.
+  // Build 911 (Design D4): Termine + Sync zen. Kalendergrid beruhigt (Entscheidung
+  // ① bleibt erhalten): Heute=Kiefer-Kreis, Auswahl=Sumi, Termin-Punkte=Sage,
+  // Sonntag leise (ink3), Gewichte 600, Monatslabel Serif, Heute-Pill Hairline.
+  // Suchfeld/Merkliste-Button Hairline-Karten. Sync-View: Bonbon-Buttons (Indigo/
+  // Gruen/Pink mit Toy-Schatten) → Sumi-Hauptbutton + Hairline-Karten, Emojis raus,
+  // Labels als group-lbl. Termine-Empty-State: Enso-Kreis statt Emoji. Icon-Strokes
+  // Alt-Braun → Stone. Reine Darstellung: rWeekStrip-Farblogik + statisches Markup,
+  // keine Datenlogik.
+  // Build 912 (Design D5): Buch-Unteransichten. Alle 14 farbigen Sub-View-Header
+  // (Violett/Blau/Braun/Gruen/Orange/Dunkel) → Standard-Washi-Header mit Serif-
+  // Titel, ink2-Pfeil, Hairline-Pills. View-Titel an Hub angeglichen: Mahnwesen→
+  // „Offene Honorare“, Kontoabgleich→„Zahlungen“, Verdienstübersicht→„Jahres-
+  // übersicht“. rVerdienst-Body: Blau-Balken→Cream2, Serif-Summe, Ampeln Ziegel/
+  // Kiefer. Reine Darstellung, keine Berechnungslogik.
+  // Build 913 (Design D4b, aus Test-Feedback 911): Terminkarten + Ampeln zen.
+  // Statusstreifen bezahlt/ausstehend/offen/storno → Kiefer/Ocker/Ziegel/ink4.
+  // Ampel-Dots (Dispo/Abrechn./Zahlung) → Ziegel/Ocker/Kiefer auf Hairline.
+  // Betrags-/Differenz-/GVL-Zeilen gedaempft, Deko-Emojis (⭐) raus,
+  // Memo/Stern als stille Chips, Multi-Select-Haken Sumi. Beide JS-Empty-States
+  // (Tag leer, Suche leer) → Enso-Stil. Nur Farb-/Markup-Strings im Renderer,
+  // keine Status- oder Vergleichslogik geaendert.
+  // Build 914 (Textur I, aus Moodboard): Washi-Korn als globale Luft (fixes
+  // 5%-Overlay, data-URI-SVG, pointer-events:none — keine Requests, offline
+  // identisch). Zen-Kreis auf Heute → Clay-Stein (Radialverlauf, Innen-
+  // schatten, Glanzfenster, Korn). Profil-Avatar → Kiefer-Keramik gleicher
+  // Bauart; rProfil setzt kein Inline-Flachgruen mehr (nur Style-Zeile).
+  // Urushi-Lack auf der Primaerhandlung: FAB, .btn-primary, Sync-Hauptbutton
+  // (dunkler Verlauf + Lichtkante + Glanzfenster). Hinoki vertagt, Origami
+  // kommt mit Onboarding. Reines CSS + eine Style-Zuweisung, keine Logik.
+  // Build 915 (Textur I b): Hinoki-Kante uebernommen — 3px Zypressen-Maserung
+  // als Oberkante der Tab-Leiste (repeating-gradient + warme Schattenkante),
+  // ersetzt die Hairline dort. Nur diese eine CSS-Regel.
+  // Build 916 (aus Test-Feedback 915, „noch sehr bunt“): Terminkarte auf EINEN
+  // Akzent reduziert. Statusstreifen 5px→2.5px bei 55% — getoente Hairline
+  // statt Balken. Rollen-Chip gruen→Papier (cream2/stone). Betragszeile im
+  // ok-Fall stone (der Haken traegt die Info), Warnung bleibt Ocker.
+  // Ampel-Dots 6px/75%. mitabgerechnet stone. Semantik & Logik unveraendert —
+  // nur Lautstaerke.
+  // Build 917: Heute-Kreis = Enso R1 (geschleppter Pinselstrich, SVG mit
+  // Turbulenz-Filtern, Borstenrillen, Kasure-Schleppe, Aufsetzklecks).
+  // Clay-Stein auf Heute ersetzt (Keramik-Avatar im Profil bleibt).
+  // Statusverdrahtung in rHeute: geschlossen/satt bei 0 offenen Posten,
+  // frueher endend/licht sonst — dieselbe Statusquelle wie die Zen-Zeile.
+  // Nur Markup/CSS/Render-String, keine Datenlogik.
+  // Build 918: Enso duenner/leichter + lebender Fortschrittsbogen (Bogen-
+  // laenge folgt der Zahl offener Posten, schliesst sich bei 0). Segment-
+  // Woelbung (sweep) aus 917 korrigiert. Quellen unveraendert:
+  // _dokUnanalysedCount + _holviOffenCount.
+  // Build 919 („Kreis bitte rund“): Root-Cause doppelt. (1) sweep-Flag musste
+  // 1 sein — per SVG-Spec-Zentrumsformel in Node verifiziert (sweep=1: 10/10
+  // Segmente um (48,48); sweep=0: Zentren weit ausserhalb → Girlanden). Die
+  // 918er-„Korrektur“ war falsch herum. (2) Filter auf feste userSpace-Region
+  // umgestellt und je EIN Filter pro Ebene (Strich/Feinwerk) — vorher sprang
+  // das Rauschfeld an jeder Segmentkante (objectBoundingBox pro Pfad).
+  // 14 Segmente fuer glatteres Breitenprofil. Logik/Quellen unveraendert.
+  // Build 920 (Design D6): Kuratiertes Hex-Mapping ueber die JS-Renderer
+  // (Kontoabgleich/MEV6, Belege-Liste, Beleg-Detail, USt-/Detail-Bloecke):
+  // ~60 explizite Tailwind-/Alt-Farben -> Zen-Aequivalente, Semantik erhalten
+  // (ok=Kiefer, warn=Ocker, fehler=Ziegel, info=Indigo, Graus=Washi-Toene).
+  // Konfetti-Palette bewusst ausgenommen (Belohnungsmoment). Reine Anzeige-
+  // farben, keine Logik, keine Datenoperation.
+  // Build 921 (D6b, aus Feedback „Untermenüs“): Belege-View komplett zen.
+  // Toolbar ohne Emojis, Hierarchie klar (Upload=Urushi, Ordner/Reset=Hairline,
+  // Leeren=Ziegel). Suchleiste+Tabs zen (aktiv: Kiefer-Linie, dokSetTab).
+  // Archiv-Link + Warteschlangen-Banner: heller Shoji-Indigo statt Vollbalken,
+  // Sumi-Button. DOK_TYPES: SVG-Line-Icons statt Emojis. „nicht zugeordnet“
+  // leise. Pinke Altreste global -> Hairline. Reine Darstellung.
+  // Build 922 (D6c, systematischer Sweep): Emoji-Inventur ueber die ganze
+  // App (91 Zeichenklassen, kuratiert). Deko-Emojis aus Buttons, Labels,
+  // Toasts, Kategorie-Namen, Detail-Zeilen entfernt; Ampel-Emojis (Gagen-
+  // Listen, Zahlungsziel) -> stille Farbpunkte (nur Anzeige, Vergleiche
+  // geprueft: keine); Stammdaten-Menue + Icon-Kacheln -> SVG-Line-Icons;
+  // Empty-Icons -> Enso. Funktionszeichen bleiben. Reine Darstellung.
+  // Build 923 (D6c Runde 2): Rest-Sweep. Merkliste ⭐→★ (Clay statt Gelb),
+  // alle Empty-Icons → Enso, Icon-Kacheln (Ordner/Bank/Dispo/Receipt/PDF-
+  // Platzhalter) → SVG-Line-Icons, Undo-Log-Icons neutral, Plattform-/Film-
+  // Icons → Text, Mahn-Symbole → ✉/⚠, danach generischer Praefix-Strip
+  // (36 Deko-Emojis + Variation-Selectors). Funktionszeichen unangetastet.
+  // Build 924: Ukiyo-e-Drucke (Moodboard IV) in 9 Empty-States mit echtem Home.
+  // Globale Filter uki-sumi/uki-flat + Palette-Vars + _ukiyo()-Bibliothek.
+  // Termine leer=Sprecher, Suche=Drehtag, Tag-leer=Drehtag, Merkliste=Mond,
+  // Dispos=Skript, Gagen=Kuvert, Zahlungen/Einnahmen=Welle, Rechnungen=Rechnung.
+  // Statischer Termine-Slot per Init. Reine Anzeige, kein State.
   var _te=document.getElementById('termine-empty-art'); if(_te&&!_te.innerHTML) _te.innerHTML=_sumiMikro();
+  // Build 925: GVL-Empty=Lampion, Belege-Empty=Klappe nachgezogen (beide
+  // mehrteiliges Markup). _ukiyo um lampion+klappe ergaenzt. Damit tragen alle
+  // 11 Empty-States der App einen Ukiyo-e-Druck. Reine Anzeige.
+  // Build 926 (Icon-Handschrift Set II, Test an der Nav): die 4 Nav-Icons als
+  // Holzschnitt — versetzte Farbflaeche (currentColor, schaltet mit aktiv/
+  // inaktiv über .uki-f) + Sumi-Kontur (.uki-k), dezenter Registerversatz +1px,
+  // Mini-Kasure-Filter uki-ics. Aktiv=Kiefer, inaktiv=Stone. NUR Nav — erst am
+  // Geraet pruefen, ob Set II bei 23px traegt, bevor ~40 Listen-Slots folgen.
+  // Build 927: zwei Fixes aus Test 926. (1) App startet wieder auf HEUTE
+  // (Variante A) statt Termine — der Boot-switchView stand faelschlich auf
+  // 'termine'. (2) Nav-Icons waren unsichtbar: der uki-ics-Filter (feste
+  // userSpaceOnUse-Region 32x32) passte nicht zur 23px-Skalierung und schob das
+  // Bild aus der Region. Filter von den 4 Nav-Icons entfernt — Flaeche+Kontur
+  // + 1px-Registerversatz bleiben, Mini-Kasure war bei der Groesse ohnehin
+  // unsichtbar. Set-II-Look steht damit sichtbar zur Beurteilung.
+  // Build 928: Ukiyo-Drucke waren leer (nur Rahmen + Siegel). Root-Cause wie bei
+  // den Nav-Icons in 927: userSpaceOnUse-Filter mit fester Pixelregion rendern
+  // nach SVG-Runterskalierung (220->150) auf iOS/WebKit leer. uki-sumi/uki-flat
+  // auf objectBoundingBox umgestellt (skalierungsfest) — Motiv + Farbe + Kontur
+  // sind wieder da. Reine Filter-Region, keine Pfad-/Logikaenderung.
+  // Build 929: Auto-Import neuer Drehtage beim App-Start (ohne Nachfrage,
+  // wie gewuenscht). Reuse der erprobten confirmSyncAll-Schreiblogik; Boot-Find
+  // prueft db.termine UND db._calImported -> idempotent bei jedem Start,
+  // geloeschte Termine bleiben geloescht (Python-Sim: Start2/Start3 leer).
+  // Stiller Toast bei >0. Kein neuer Schreibpfad, nur Auto-Trigger.
+  // Build 930: Auto-Sync aus dem kritischen Boot-Pfad entkoppelt. Laeuft jetzt
+  // per requestIdleCallback (Fallback setTimeout 400ms) NACH dem ersten Zeichnen
+  // -> App ist am Start sofort bedienbar, der Import ruckelt nichts. An Tagen
+  // ohne neue Termine ist es ohnehin nur ein Mengenvergleich (Millisekunden).
+  // Badge nach Import aufgefrischt. Kein Datenpfad-Aenderung ggu. 929.
+  // Build 931 (Detail-View verschlankt + Farbkonzept): Stammdaten-Header
+  // klickbar -> Bearbeiten-Modus (toggleStammEdit); leere Felder ausgeblendet
+  // ausser im Bearbeiten-Modus; Episode nur bei Serien (Film blendet sie aus).
+  // GVL: 'Bearbeiten'-Link + 'nachtragen'-Button raus, ganze Karte klickbar,
+  // Rand Lila->Kiefer. FARBFIX: Takes-Zaehler Blau->Kiefer, GVL-Chips Lila->
+  // Kiefer, TV-Preset Blau->neutral, Kino-Preset Lila->Clay. Kein Datenpfad.
+// Build 933: Build-Nr NUR noch auf dem Heute-Screen (Start-Tab) — die
+  // Termine-Anzeige entfernt, damit es nur einen Ort gibt.
+  // Build 934 (Einnahmen -> reiner Auswertungs-Screen "Mein Jahr"): Werkzeuge
+  // raus (Holvi/USt/Monatsblatt-Toolbar entfernt, Differenzen-Sektion aus dem
+  // Studio-Tab raus — Pruefen laeuft ueber Heute/Buch->Zahlungen, USt eigener
+  // Eintrag). Header "Einnahmen & Analyse"->"Mein Jahr". Hero-Banner Sumi +
+  // Serif-Summe, Ampel-Toene->Zen (Ziegel/Ocker/Sage). Tabs Blau->Kiefer.
+  // Analyse/Monat-Charts: alle Fremdfarben (Indigo/Blau/Lila/Pink) -> Zen.
+  // Rechenlogik unangetastet, nur Anzeige.
+  // Build 935: Buch-Einstieg 'Gagenabrechnungen' -> 'Mein Jahr' umbenannt, damit
+  // Menuepunkt und Screen-Header gleich heissen (der Screen wurde in 934 zu
+  // 'Mein Jahr' — der Einstieg trug noch den alten Namen, daher unauffindbar).
+  // Build 936 (Mein Jahr — Auswertungs-Screen im Mockup-Look): Hero hell mit
+  // grosser Serif-Summe + Zeitraum-Pills (echte Jahre), Segment-Switcher
+  // (Studio/Monat/Produktion/Analyse/Dauer) statt Tab-Leiste. Studio-Segment
+  // mit Bambus-Ranking der Top-Studios, zwei Mini-Stat-Karten (Ø/Monat echt,
+  // Ø Zahlungsdauer echt aus dbv2 ausstellungs->zahlungs_datum) und Jahres-
+  // Verlauf-Sparkline. Alle Zahlen aus den bestehenden Berechnungen (calcNet,
+  // _terminZahlStatus, dbv2) — nichts erfunden. Detail-Listen bleiben erhalten.
+  // Build 937 (Empty-State-Bilder: Tusche statt Ukiyo-e): die Farbholzschnitt-
+  // Drucke rendern auf iOS leer (Filter-Skalierung). Neue _tusche()-Bibliothek
+  // mit gefuellten Silhouetten im Handwerk-Moodboard-Stil (Kasure-Koernung +
+  // Nijimi-Halo), skalierungsfester 'tusche'-Filter (objectBoundingBox).
+  // _ukiyo() leitet auf _tusche() um -> alle 11 Empty-States neu, ohne die
+  // Aufrufstellen zu aendern. Motive: Mikrofon, Klappe, Skript, Kalenderblatt,
+  // Welle, Kuvert, Lampion, Rechnung, Stern.
+  // Build 938: Tusche-Mini-Icons vor den drei Heute-Zeilen (Beleg=Blatt mit
+  // Faltlinie, Zahlungen=Seigaiha-Wellen, Mein Jahr=Bambus-Balken) im Handwerk-
+  // Look, mit neuem skalierungsfestem tusche-s-Mini-Filter.
+  // Build 939: Nav-Icons leichter & japanischer. Weg von gefuellten Flaechen +
+  // dicken Konturen (Set II wirkte schwer/europaeisch) -> duenne handgezogene
+  // Tusche-Linien (stroke 1.35, tusche-s-Filter), keine Fuellung. Aktiv=Kiefer,
+  // inaktiv=Stone ueber Strichfarbe.
+  // Build 940: Heute-Zeile 'Mein Jahr' fuehrte zum alten Screen
+  // (verdienstübersicht, Monatskacheln), der Buch-Einstieg 'Mein Jahr' zum
+  // umgebauten (gagenabrechnungen). Gleicher Name, zwei Ziele -> verwirrend.
+  // Heute-Zeile jetzt ebenfalls -> gagenabrechnungen, Unterzeile angeglichen.
+  // Alter verdienstübersicht bleibt vorerst ueber Buch->Jahresuebersicht
+  // erreichbar (Zusammenfuehrung spaeter zu entscheiden).
+  // Build 941: Auto-Sync beim Start holt jetzt den ECHTEN iCal-Feed (Live-Fetch
+  // wie der Knopf icalSyncFromWorker), still im Hintergrund via requestIdleCallback,
+  // gedrosselt auf alle 8h (localStorage 'ical_last_fetch'). Kein App-Start-Delay
+  // (async, nach erstem Zeichnen). Toast nur bei >0 neuen Terminen; keine URL ->
+  // still nichts; Fehler still. Alter statischer Pfad autoSyncOnBoot (Code-Arrays
+  // KALENDER_2025/2026) wird nicht mehr aufgerufen. Knopf bleibt vorerst zum Testen.
+  // Build 942 (Testphase): iCal-Auto-Fetch-Drossel auf 0 — jeder App-Start holt
+  // den Live-Feed. Zum Testen des neuen Dispotermins. Spaeter zurueck auf 8h.
+  // Build 943: Auto-Sync bestaetigt — iCal-Sync-Knopf aus dem Termine-Header
+  // entfernt (Auto-Fetch beim Start uebernimmt). Drossel zurueck auf 8h nach
+  // der Testphase. Funktion icalSyncFromWorker bleibt im Code (definiert, nicht
+  // mehr verlinkt) fuer moeglichen spaeteren Gebrauch.
+  // Build 944: Auto-Sync-Timing auf 18:00-Schwelle umgestellt (Disponenten-
+  // Deadline fuer den Folgetag). Fetch beim ersten Start ab 18:00, dann nicht
+  // wieder bis zur naechsten 18:00-Grenze. Selbstheilend, falls ein Abend
+  // ausgelassen wird. (PWA kann nicht autonom aufwachen — Start-getriggert.)
+  // Build 945: Auto-Sync bei jeder App-Oeffnung (Drossel raus). Async via
+  // requestIdleCallback -> kein Start-Delay; kostet kein API-Guthaben (reiner
+  // iCal-Feed-Fetch). Toast weiterhin nur bei neuen Terminen, Fehler still.
+  // Build 946: "Nächste Drehtage" vom Heute-Screen entfernt. Heute ist jetzt
+  // reiner Erledigungs-Screen (Ensō-Fortschritt + Beleg/Zahlungen/Mein Jahr).
+  // Die Tages-/Terminvorschau lebt im Termine-Tab; Redundanz + "Heute zeigt
+  // Zukunft"-Etikettenschwindel beseitigt. Markup + rHeute-Render-Block raus.
+  // Build 947: Tusche-Symbole vor allen Buch-Eintraegen (wie Heute-Zeilen),
+  // tusche-s-Filter, dünne Linien. Belege=Blatt, Zahlungen=Wellen, Offene
+  // Honorare=Glocke, Jahresübersicht=Kalender, USt=Dokument+Haken, Jahres-
+  // abschluss=Mappe+Siegel, GVL=Rad, Mein Jahr=Bambus, Rechnungen=Quittung,
+  // Rückgängig=Rückpfeil, Daten-Check=Schild+Haken.
+  // Build 948: Tusche-Symbole vor allen Profil-Eintraegen (wie Buch/Heute),
+  // tusche-s-Filter. Stammdaten=Person, Auftraggeber=Haus, KI=Schluessel,
+  // Kalender=Kalender, E-Mail=Kuvert, PDF-PW=Schloss, Bank=Bankgebaeude,
+  // Export=Download, Import=Upload, Sozialabgaben=Schild+Kreuz, CSV=Balken,
+  // Diagnose=Lupe, Reparieren=Schraubenschluessel.
+  // Build 949: iOS-Fix — tusche-s-Filter von allen kleinen Icons (Heute, Nav,
+  // Buch, Profil) entfernt. Die Kasure-Stanzmaske (feComposite operator=in)
+  // zerloechert duenne Striche auf iOS/WebKit -> Icons rendern leer. Jetzt
+  // saubere SVG-Striche ohne Filter: garantiert sichtbar. Handgemalter Look bei
+  // 22px ohnehin kaum erkennbar; Sichtbarkeit hat Vorrang.
+  // Build 950: Alle 31 Icons japanisiert + krisseliger Heute-Duktus (kris-Filter,
+  // Warp ohne Kasure -> iOS-robust). Nav: Torii/Makimono/Emaki/Daruma. Buch:
+  // Mein Jahr=Bambus, GVL=Mizuhiki, Diagnose=Enso, USt=Orizuru.
+  // Build 951: iOS-Fix — kris-Filter von allen 31 Icons entfernt. Der SVG-Filter
+  // rendert auf iOS unzuverlaessig: Listen-Icons (Buch/Profil) blieben komplett
+  // leer, Dosis-Stufen zeigten keinen Effekt (Filter greift nicht). Reine Pfade
+  // sind garantiert sichtbar. Der handgezeichnete Look kommt ohnehin aus den
+  // leicht unregelmaessigen Pfaddaten (wie die Heute-Symbole), nicht aus dem Filter.
+  // Build 952: kris-Look (krisselig + Graustufen) zurueck aus Build 950, ABER Filter
+  // auf userSpaceOnUse + feste Region (x-3 y-3 30x30) umgestellt — dieselbe robuste
+  // Technik wie enso-soft, der bei iOS zuverlaessig rendert. Grund: die alte
+  // objectBoundingBox-Region liess den Filter auf WebKit intermittierend leer
+  // rendern (Icons mal da, mal weg). Alle Icons haben viewBox 0 0 24 24, Region also konstant.
+  // Build 953: kris-Filter zurueck auf objectBoundingBox (Build-950-Variante), die
+  // in Chat-Vorschau UND auf iOS renderte. userSpaceOnUse (952) machte die Icons
+  // in der Vorschau komplett leer -> revidiert. Look wie im 23:33-Zoom.
+  // Build 954: Root-Cause gefunden — kris steckt im defs-SVG mit width=0, dort
+  // rendern objectBoundingBox-Filter (Prozent-Region) auf WebKit LEER, weil keine
+  // Bezugsgroesse. enso-soft funktioniert, weil userSpaceOnUse+feste Region. kris
+  // jetzt genauso: userSpaceOnUse, Region -4..28 (Icons haben alle viewBox 0 0 24 24).
+  // Build 955: Icons-Fix endgueltig — jedes Icon hat jetzt SEINEN EIGENEN Filter
+  // inline im selben SVG (kris1..kris31), statt einen global geteilten. Der geteilte
+  // Filter im width=0-defs renderte in dieser App-Umgebung leer; inline rendert
+  // zuverlaessig (im Diagnose-Test bestaetigt). Look: krisselig + Graustufen wie 950.
+  // Build 956: Profil-Motive japanisiert (inline-Filter bleibt). Kamon/Noren/Magatama/
+  // Tsuki/Knotenbrief/Omamori/Koban/Furoshiki(exp+imp)/Ema/Soroban/Enso/Kintsugi.
+  // Build 957: Icon-Vereinheitlichung — "Mein Jahr" hatte auf der Heute-Zeile ein
+  // Balken-Motiv, im Buch-Tab Bambus. Angeglichen an Buch-Version (Bambus), damit
+  // gleiches Label = gleiches Zeichen. Einziger uneinheitlicher Fall im Audit.
+  // Build 958: Mein Jahr auf Balkendiagramm vereinheitlicht (beide Stellen), auf Wunsch.
+  // Build 959: Stammdaten-Untermenue-Icons an Hauptmenue-Stil angeglichen (krisselig
+  // + japanisch, inline-Filter kris32-34): Persoenliche Daten=Kamon,
+  // Rechnungs-Bankverbindung=Koban, Finanzamt=Hanko(Siegel). Funktionale Icons
+  // (Suche/Datum) bewusst unveraendert.
+  // Build 960: (1) Schreibfehler 'Eingangänge'->'Eingänge'. (2) Zen-Titel im
+  // 'alles erfasst'-Zustand rotiert zufaellig aus 30 Zen-Saetzen (Ma/Ruhe/Leere).
+  // Build 961: Zen-Rotation auf 8 vom Nutzer gewaehlte, BELEGTE Zitate (Tao Te King,
+  // Zhuangzi). Im 'alles erfasst'-Zustand: Satz als Titel, Quelle klein darunter,
+  // USt-Zahllast (falls vorhanden) bleibt als Zusatzzeile erhalten.
+  // Build 962: Zen-Satz wechselt nur noch wochenweise (Index aus Kalenderwoche seit
+  // Epoch), bleibt also 7 Tage stabil statt bei jedem Öffnen zu rotieren.
+  // Build 963: Doppelung entfernt — Menüeintrag "Jahresübersicht" (verdienstübersicht,
+  // alte Termin-Rechenbasis) raus. "Mein Jahr" (dbv2) deckt Monat-für-Monat inkl.
+  // KW-Box + offen/bezahlt/abgerechnet ab und kann mehr. Toter Screen-Code bleibt
+  // harmlos liegen (kein Datenpfad berührt).
+  // Build 964: Wartungs-Werkzeuge gebuendelt — "Daten-Check" aus Buch-Tab ins Profil
+  // zu Diagnose+Reparieren verschoben. Buch enthaelt jetzt nur noch Buchhaltung,
+  // alle drei Wartungstools an einem Ort. Kein Funktionsverlust.
+  // Build 965: Zen-Farben zentral — Blau (--blue) und Lila (--purple) auf Kiefer
+  // umgestellt, helle Varianten (--blue2/--purple2) auf Washi-Grün. Betrifft alle
+  // Screens auf einmal (USt-Box, Beträge, Buttons, Links). KI-Farbe --ai unberührt.
+  // Build 966: Emojis in Buttons durch krisselige Tusche-Icons ersetzt (currentColor,
+  // erbt Button-Farbe): Rückgängig=Rückbogen, Zahlungserinnerung/Nachfrage=Knotenbrief.
+  // Build 967: Stammdaten-Untermenü auf Profil-Stil umgestellt — von menu-row (graue
+  // Icon-Boxen, Einzelkacheln) auf settings-group/settings-row (gruppierte Kachel,
+  // Icons ohne Box, sr-label + sr-sub). Krisselige JP-Icons (Kamon/Koban/Hanko) uebernommen.
+  // Build 968: Sozialabgaben-Screen auf Ist-Prinzip (dbv2 sv_*_an nach Zahlungseingang),
+  // identisch zum Jahresabschluss. Behebt SV-Diskrepanz. Verifiziert per Python-Sim
+  // gegen Backup: 2026 SV 10.161,81 (=Jahresabschluss), 2025 SV 565,83.
+  // Build 969: Redundanz — Reiter "Sozialabgaben" entfernt (SV-Box steckt schon im
+  // Jahresabschluss, beide rechnen seit 968 identisch per Ist-Prinzip). Der einzige
+  // Extra-Inhalt (Steuerhinweis KV/RV/PV) in den Jahresabschluss uebernommen.
+  // Build 970: Steuerhinweis aus Jahresabschluss wieder raus. CSV-Export ("Jahres-
+  // übersicht exportieren") aus Profil hierher als dezentes Export-Icon im Header
+  // (Zen, krisselig, exportCSV). Profil-Eintrag entfernt — komprimiert.
+  // Build 971: Bankzuordnung entschlackt — Holvi-IBAN kommt jetzt aus den Stammdaten
+  // (profil.iban, war doppelt), Haspa-IBAN als optionales Feld in die Rechnungs-Bank-
+  // verbindung verschoben, separater "Bankzuordnung"-Menüpunkt entfernt. Kein Studio-
+  // Hamburg-Spezialpunkt mehr; fuer Dritt-User verstaendlicher. Daten bleiben erhalten.
+  // Build 972: "Alles auf Washi" — blaue/lila Info-Box-Farben zentral auf Zen gemappt
+  // (helle BG->Washi, Ränder->Hairline, dunkle Texte->Kiefer). Zen-Indigo und
+  // Warnfarben (rot/pink) bewusst unangetastet.
+  // Build 973: Untermenü-Leichen entfernt — 4 tote View-HTML-Blöcke (verdienst-
+  // übersicht, sozialabgaben, sozialversicherung, abrechnungen). Kein Einstieg,
+  // kein aktiver getElementById-Zugriff; Render-Funktionen haben Null-Guards.
+  // Build 974: Termine-Empty-State japanischer — Zweig-Motiv (inline krisselig,
+  // iOS-sicher) statt nicht-renderndem _ukiyo, Text "Ein freier Tag / Kein Drehtag
+  // eingetragen". Der leere Tag als Ma statt nüchternem "keine Einträge".
+  // Build 975: Termine-Empty-State = ruhendes Mikrofon im Handwerk-Tusche-Stil
+  // (gefüllte Silhouette, sumi-Filter mit Kasure+Nijimi, inline im SVG für iOS).
+  // Synchron-Thema: "Ein freier Tag / Kein Drehtag — das Mikro ruht."
+  // Build 976: Handwerk-Motive übernommen (selber Mood): Sicherung=Kikkō
+  // (Schildkrötenpanzer), Rechnungs-Bankverbindung=Berg, E-Mail=Yabane (Pfeilfeder).
+  // Inline-kris-Filter beibehalten für iOS.
+  // Build 977: Termine-Empty-State — nur noch "Ein freier Tag.", Unterzeile entfernt.
+  // Build 978: Restliche helle Blau/Lila-Boxen (#faf5ff etc.) auf Washi, USt-Box
+  // jetzt Zen. VSt-Jahr-Button von KI-Farbe auf Kiefer (konsistent mit Export).
+  // Build 979: USt-Voranmeldung Konzept 1 — Jahres-Hero (kumulierte eingereichte
+  // Zahllast + Fortschritt) + Monatsraster (Jan-Dez, Status eingereicht/offen/künftig,
+  // tippbar). Neues Feld db.profil.ust_eingereicht. Monatsberechnung unangetastet.
+  // Build 980: USt eingereicht-Toggle — pro Monat "als eingereicht markieren"
+  // (speichert Datum in ust_eingereicht), fliesst in Jahres-Hero + Raster ein.
+  // Build 981: USt-Raster schaltet nach Stammdaten-Feld "Voranmeldung" um —
+  // quartalsweise: 4 Quartalskacheln (Q1-Q4, Zahllast=Summe 3 Monate, ein
+  // eingereicht-Häkchen pro Quartal, Key YYYY-Qn), sonst 12 Monate. Hero gleich.
+  // Build 982: Reparatur — Hero-html-Ausgabe (Titel + Raster) war beim Quartals-
+  // Umbau versehentlich mit-ersetzt worden. Jetzt wiederhergestellt, Grid-Spalten
+  // dynamisch (2 Quartal / 3 Monat). Raster + Hero rendern wieder.
+  // Build 983: Dezenter Fristen-Countdown auf der Startseite — nächste Steuerfrist
+  // (USt nach voranm-Feld, ESt-Vorauszahlungen, Jahressteuer mit Berater) als leise
+  // Zeile unter dem Zen-Spruch, analog zur USt-Zahllast-Zeile. Aus Datum berechnet.
+  // Build 984: Fristen-Zeile ruhiger — "Umsatzsteuer Juni · in zwei Tagen" statt
+  // "Nächste Frist: USt-Voranmeldung". Erscheint erst ab 3 Tagen vorher (sonst nichts),
+  // neutral in Grautönen, kein Ampel-Rot/Grün, kein Ermahnen.
+  // Build 985: Frist-Zeile im Pitch-Ton — "Als Nächstes: Umsatzsteuer Juni —
+  // fällig in drei Tagen", warm und beruhigend statt technisch, ganz in dezentem
+  // Grau. Zen-Zitate bleiben Titel. Weiter nur ≤3 Tage, kein Ampel-Rot/Grün.
+  // Build 986: Frist als Aufgabe statt Countdown — nahende Frist (USt/ESt 5 Tage,
+  // GVL 14 Tage) kippt den Ensō auf offen, Titel "Fast alles erledigt.", darunter
+  // die Aufgabe (was zu tun ist), kein "Als Nächstes"/kein Tage-Countdown.
+  // Build 987: GVL-Frist recherchiert & korrigiert — Meldeschluss 31.12. (nicht 31.1.),
+  // betroffenes Verteilungsjahr = Frist-Jahr minus 3 (belegt: Schlussverteilung 2023
+  // → Meldeschluss 31.12.2026). 14 Tage Vorlauf. Quelle: gvl.de/fristen.
+  // Build 988: GVL-Aufgabentext gekürzt — "(Schlussverteilung)" entfernt.
+  // Build 989: Rechnungen-Rubrik im USt-Stil — Washi-Jahres-Hero (gestellt +
+  // Netto/USt) mit Jahres-Navigation, Zen-Liste Variante B (Empfänger, Nummer·Datum,
+  // Betrag, Status-Balken offen/bezahlt/storniert). Überfälligkeit/Eingang bewusst
+  // ausgelassen (gehören ins Mahnwesen bzw. Kontoabgleich).
+  // Build 990: Rechnungen-Hero auf den App-Holzton --cream2 (#EFECE5) — der
+  // etablierte warme Leisten-Ton (62x in der App), statt weißem --card. Einheitlich.
+  // Build 991: Rechnungen-Empty-State = Brief im Handwerk-Tusche-Stil (Variante 2,
+  // feine Umrisslinien, milder sumi-Filter inline, rote Marke). "Noch keine Rechnung."
+  // Build 992: Doppelung "Juni ans Finanzamt" behoben — die neue Frist-Aufgabe und
+  // die ältere USt-Betrag-Zeile (ustTxt) sagten dasselbe. Jetzt eine Zeile:
+  // "Umsatzsteuer Juni ans Finanzamt · 478,88 €" (monatlich), ustTxt unterdrückt.
+  // Build 993: USt-Frist-Aufgabe verschwindet, sobald die Periode im USt-Bereich als
+  // "eingereicht" markiert ist (ust_eingereicht). USt-Fristen tragen jetzt einen
+  // periode-Key (Monat/Quartal); _fristFaellig überspringt abgehakte Perioden.
+  // Build 994: Drei Jahres-Zahlen (netto/bezahlt/offen) aus dem Buch-Kopf entfernt.
+  // Kommen ggf. später dezent auf die Startseite. Setter laufen ins Leere (Null-Guard).
+  // Build 995: Blau/lila "Leichen" im Diagnose-Gutschriften-Sheet bereinigt —
+  // Kopieren-Button von Indigo (--ai) auf Kiefer (--accent), Schließen auf --cream2.
+  // Build 996: USt-Kopf aufgeräumt — Titel "Umsatzsteuervoranmeldung" ausgeschrieben,
+  // Monat-Nav/Export/VSt-Jahr als ruhige Icon-Leiste in eigener Zeile. Export war lila
+  // (--purple), jetzt neutrales Icon. (eingereicht-Haken folgt im nächsten Build.)
+  // Build 997: eingereicht-Haken statt breitem Button — dezenter Haken-Toggle oben
+  // rechts in der Monats-Zusammenfassung (offen: gestrichelt/blass, eingereicht:
+  // Kiefer+weiß), ohne Label. Zus-Überschrift lila->Kiefer.
+  // Build 998: Auch die USt-Betrag-Zeile (ustTxt, zeigt Vormonat) verschwindet jetzt,
+  // wenn der Monat/das Quartal als eingereicht markiert ist — vorher blieb sie stehen,
+  // obwohl die Frist-Aufgabe schon weg war.
+  // Build 999: Belege-Kopf beruhigt — laute 4-Button-Reihe (schwarz/rot/weiß) ersetzt
+  // durch dezenten Schale-Knopf (Ordner-Import, kris-Ton) links + ⋯-Menü rechts
+  // (Dateien/Leeren/Reset, letztere in Ziegelrot). krisIcon-Filter neu.
+  // Build 1000: Belege-Leerzustand — Handwerk-Welle statt Filmklappe, Titel
+  // "Noch nichts eingelesen" (Mincho), Text auf "reinholen" abgestimmt. welle-Motiv
+  // in _tusche von einfacher Linie auf gefuellte Wellenklaue (Handwerk-Board) umgestellt.
+  // Build 1001: Render-Fix — tusche- und kris-Filter lagen im width=0-defs-SVG und
+  // wurden per url() referenziert (versagt auf WebKit/iOS -> leere Schale, keine Welle).
+  // Beide jetzt INLINE im jeweiligen SVG definiert (wie die funktionierenden App-Icons).
+  // Build 1002: Navigation — von Heute auf Belege und zurück landet wieder auf Heute
+  // (statt immer im Buch). switchView merkt die Herkunft in _dokBack.
+  // Build 1003: Heute-Nachrichten untereinander statt nebeneinander — die Aufgaben
+  // (USt ans Finanzamt, Belege unbestätigt, Eingänge offen) waren mit " · " in einer
+  // Zeile verkettet, jetzt je eine Zeile.
+  // Build 1004: Belege-Welle war in den 200x150-_tusche-Rahmen gequetscht (klein/verzerrt).
+  // Jetzt direkt als eigenes SVG in nativer viewBox 320x190, 220px breit, inline-Filter.
+  // Build 1005: iCal-Reconcile — im Kalender geloeschte, zukuenftige, unverknuepfte
+  // Termine werden beim Auto-Sync entfernt (Disponenten-Rohebene). Vergangenes,
+  // App-eigenes und alles mit Gage/Takes/Abrechnungs-Link bleibt unangetastet.
+  // Laeuft nur bei erfolgreich geholtem, nicht-leerem Feed.
+  // Build 1006: iCal-Update — Disponenten-Aenderungen (Datum/Zeit/Titel/Studio/Regie/
+  // Notizen) an zukuenftigen, unverknuepften Terminen werden beim Auto-Sync uebernommen.
+  // Verknuepfte (Dispo/Abrechnung) und vergangene bleiben; App-Daten nie ueberschrieben.
+  // Build 1007: Profil/iCal-Sheet-Titel — kaputtes "&#4A5A4E;" (versehentlich als
+  // HTML-Entity geratener Farbwert) aus der Ueberschrift "iCal Sync URL" entfernt.
+  // Build 1008: Archiv (bestätigte Belege) nach Beleg-Datum sortiert, neueste oben
+  // (statt nach Typ + Import-Zeitpunkt). Offene Belege unverändert.
+  // Build 1009: "Daten bestätigen & Foto löschen"-Knopf (ohne Termin) entfernt —
+  // Bestätigen läuft immer über einen Termin; terminlose Belege ueber den Reiter
+  // "Keinen Termin zuordnen (GVL / Nachgage / Pauschale)".
+  // Build 1010: Endzeit (DTEND) aus iCal — icsParse liest jetzt Beginn UND Ende
+  // (uhrzeit_bis). Neue/zukuenftige Termine bekommen sie beim Sync; fuer bestehende
+  // wird sie EINMALIG ADDITIV nachgetragen (nur wenn leer, sonst nichts angefasst).
+  // Build 1011: Prüf-/Vorschlagsblock (mergeBanner) ans ENDE des Termin-Details verschoben
+  // — erst durch die Felder scrollen, prüfen, dann unten bestätigen. Dazu dezenter im
+  // neuen Design: dünner Rahmen + Clay-Akzentstreifen statt auffälliger orange 2px-Box.
+  // Build 1012: GVL "Folgen & Takes bearbeiten"-Button (lila) entfernt. Volle Bearbeitung
+  // jetzt per Tipp auf die Kachelfläche/Gesamt-Zeile (gvlDokBearbeiten). Einzelne Zahlen
+  // (Folge/Takes) bleiben inline antippbar — event.stopPropagation verhindert Doppel-Trigger.
+  // Build 1013: Neue Kennzahl "Ø/Stunde" in der Jahresanalyse (Mein Jahr) — Gage pro
+  // gearbeiteter Stunde, nur aus Terminen mit Anfang UND Ende gerechnet (Gage/Stunden
+  // aus derselben Menge, nicht verzerrt). Zeigt "—" bis Endzeiten gesynct sind.
+  // Build 1014: Endzeit-Anzeige im Termin-Detail — zeigt jetzt "Beginn–Ende Uhr"
+  // (z.B. 10:00–13:30), wenn uhrzeit_bis gesetzt ist. Vorher wurde die aus dem iCal
+  // gelesene Endzeit nirgends angezeigt, obwohl sie im Datensatz stand.
+  // Build 1015: Ø/Stunde-Fix — Termine OHNE zugeordnete Gage (noch nicht abgerechnet)
+  // zaehlten mit ihren Stunden mit, aber ohne Gage -> Schnitt verwaessert (2026: 59
+  // statt korrekt 78 €/Std). Jetzt nur Termine mit Gage UND Zeit (Gage/Std echt).
+  // Build 1016: Uhrzeit-Feld aus den Stammdaten entfernt — die Uhrzeit steht seit
+  // Build 1014 oben im Kopf (Beginn–Ende Uhr). Doppelung raus; Zeiten werden ohnehin
+  // ueber den Kalender gepflegt.
+  // Build 1017: Dispo-Zeiten (Variante 2) — Beginn UND Ende vom Dispoblatt werden bei
+  // Abweichung nur noch als Vorschlag im "bitte prüfen"-Block angeboten (nicht mehr
+  // still ueberschrieben). Endzeit-Feldname auf uhrzeit_bis angeglichen (App-weit),
+  // damit die Dispo-Endzeit auch in Anzeige und Ø/Stunde ankommt.
+  // Build 1018: Ø/Monat auf der Mein-Jahr-Startseite von totalAll/12 auf avgMonat
+  // (Gage / Monate mit Terminen) umgestellt — jetzt identisch zur Analyse-Rubrik.
+  // Beide zeigen denselben Wert; kein Widerspruch mehr.
+  // Build 1019: Sender-Recherche — ermittelt beim App-Start im Hintergrund fuer bis zu
+  // 10 Termine ohne Sender die Plattform (Netflix/ARD/Amazon/Disney+ ...). Erst
+  // Gedaechtnis, sonst KI; Eintrag nur ab 85% Sicherheit, dann ziehen alle Termine
+  // derselben Produktion ueber das Gedaechtnis mit. Unsichere bleiben unangetastet.
+  // Build 1020: Sender-Recherche praeziser — Prompt nutzt jetzt Jahr (gegen Remakes),
+  // Regie, Rolle, Staffel (Serie schliesst Kino aus) und den aus der Gage abgeleiteten
+  // Typ (Kino/Streaming/TV). KI wird angewiesen, bei Remake-Unsicherheit niedrig zu werten.
+  // Build 1021: Sender-Recherche justiert — Regie entfernt (ist Synchronregie, nicht
+  // Film-Regie), Jahr nur noch als weicher Hinweis (Produktionsjahr != Synchronjahr,
+  // Filme werden teils Jahre spaeter synchronisiert), Gage-Ableitung nur noch fuer Kino
+  // (Streaming/TV-Tarife koennen fehlbezahlt sein). Rolle + Staffel bleiben.
+  // Build 1022: Ø/Monat im Analyse-Tab zeigte 0 — avgMonat war nur im studio-Tab
+  // berechnet (Build 1018 nutzte es im analyse-Tab, wo es undefined war). Jetzt im
+  // analyse-Tab mit gleicher Formel neu berechnet; Startseite und Analyse stimmen ueberein.
+  // Build 1023: Navigation — Header-Zurück-Buttons (gvl/undo/jahresabschluss/mahnwesen
+  // etc.) fuehren jetzt zur Herkunft zurueck (Heute -> zurueck zu Heute, Buch -> Buch)
+  // statt immer zu Buch. switchView merkt die Herkunft in _navBack. Nav-Leiste unveraendert.
+  // Build 1024: Mein-Jahr-Zurück (gagenabrechnungen) ging via switchView('buchhaltung')
+  // immer zur Buchhaltung — jetzt herkunfts-bewusst (Heute -> Heute). Damit fuehren beide
+  // von Heute erreichbaren Views (Belege + Mein Jahr) beim Zurueck wieder nach Heute.
+  // Build 1025: Analyse-Tab — bunte Emoji-Icons (🎤📈🎬📊, als HTML-Entities kodiert)
+  // durch schlichte Tusche-Strichsymbole im Zen-Stil ersetzt (Torii/Berg/Klappe/Enso).
+  // Erster Entwurf zur Freigabe.
+  // Build 1026: Analyse-Symbole im bekannten Tusche-Look (Handwerk-Board-Motive +
+  // inline kris-Filter, iOS-tauglich): Bambus=Studios, Berg=Verlauf, Pinsel=Produktionen,
+  // Sonnenkreis=Verteilung. Ersetzt die glatten Striche aus Build 1025.
+  // Build 1027: KI-Prompt Endzeit — der Prompt verlangte eine eigene "BIS-Spalte", die es
+  // auf realen Dispozetteln nicht gibt (dort steht EINE Spalte "Von - Bis" mit "13:15-14:05").
+  // Die KI fand keine BIS-Spalte und liess das Feld leer. Jetzt wird die kombinierte Zelle
+  // explizit zerlegt (Wert vor/nach dem Bindestrich) — mit Beispiel.
+  // Build 1028 [ROOT CAUSE]: Die KI lieferte die Endzeit (bis_uhrzeit) laengst, aber die
+  // Feld-Uebernahme hatte nur "d.uhrzeit = j.uhrzeit" — eine Zeile "d.bis_uhrzeit =
+  // j.bis_uhrzeit" fehlte komplett. Der Wert wurde empfangen und weggeworfen, deshalb
+  // blieb "Ende" IMMER leer, unabhaengig vom Zettel-Layout. Jetzt uebernommen (beide Pfade).
+  // Build 1029 [HEUTE-STARTSCREEN]: Echter Tuschekreis aus Tims Vorlage (Graustufen,
+  // Kasure, aufgespaltene Borsten). Der Strich waechst mit dem Erledigt-Anteil; das
+  // echte trockene Strichende wird ans aktuelle Ende gedreht — kein nachgebauter
+  // Auslauf, keine Filter/Masken (iOS-sicher). Der Kreis zaehlt NUR eigene Arbeit:
+  // offene Bankeingaenge + faellige Fristen (USt + GVL). Belege/Mahnungen/Konsistenz
+  // bewusst nicht. Neu darunter: Dispo / Bezahlt / Offen aus echten Jahreswerten.
+  // Build 1030: Prozentzahl aus dem Ensō entfernt — die Mitte bleibt leer.
+  // Der Zustand spricht durch den Strich selbst, nicht durch eine Zahl.
+  // Build 1031 [RECHNUNGEN/ADRESSBUCH]:
+  // (1) Adressbuch-Sheet lag hinter dem Rechnungsformular (z-index 150 vs. 200) —
+  //     "Adressbuch" antippen schien wirkungslos. Jetzt 321 > 201.
+  // (2) Adressbuch-Eintraege waren gar nicht auswaehlbar (nur Loeschen-Knopf).
+  //     Neu: auftraggeberWaehlen() traegt Name + Adresse in die Rechnung ein.
+  // (3) Rechnungsliste schrieb "offen", obwohl der Zahlungsstatus erst beim
+  //     Beleg-Scan entsteht — irrefuehrend (AkibaDreams war laengst bezahlt).
+  //     Badge erscheint jetzt nur noch bei bezahlt/storniert.
+  // Build 1032 [ZWEI WEBKIT-/SCOPE-FALLEN]:
+  // (1) Der Deck-Keil des Ensō hatte fill="var(--washi,...)" — WebKit unterstuetzt
+  //     KEINE CSS-Variablen in SVG-Praesentationsattributen (gleiche Familie wie die
+  //     url(#filter)-Falle). Der Keil wurde nicht gezeichnet -> Kreis blieb IMMER voll,
+  //     egal wie viel offen war. Jetzt literale Farbe.
+  // (2) Dispo/Bezahlt/Offen blieb leer: calcNet() ist in rZahlungen eingeschlossen und
+  //     von rHeute aus unerreichbar (ReferenceError, vom try/catch geschluckt).
+  //     Die Nettogage wird jetzt in rHeute selbst gerechnet.
+  // Build 1033 [EINE QUELLE]: Heute zaehlte offene Zahlungen ueber die alte Legacy-Liste
+  // (_holviOffeneListe = 10), der Zahlungen-Screen dagegen ueber MEV6 (Offen 0 +
+  // Problemfaelle 8). Drei Zahlen fuer dieselbe Sache — Widerspruch. Heute nutzt jetzt
+  // dieselbe MEV6-Engine: offene sichere Treffer + Problemfaelle = echte Arbeit.
+  // Build 1034 [STICHTAG]: Der Cutoff wurde aus der fruehesten Zahlung in dbv2 abgeleitet.
+  // Weil ein paar 2025er Gutschriften nachtraeglich eingelesen wurden, rutschte er auf
+  // Ende Nov 2025 — und der Dezember 2025, den die ALTE Buchhaltung erledigt hat, galt
+  // als offene eigene Arbeit (7 der 8 "Problemfaelle"). Jetzt setzt Tim den Stichtag
+  // selbst (Profil > "Buchhaltung ab", z.B. 2026-01-01); alles davor zaehlt nicht mehr.
+  // Build 1035: "Buchhaltung ab" war ins Auftraggeber-Element gerutscht (Layout kaputt).
+  // Jetzt sauber als eigene Zeile UNTEN in den Stammdaten, mit aktuellem Wert rechts.
+  // Build 1036: Profil-EINRICHTUNG war zerschossen — beim Entfernen der falsch
+  // verschachtelten "Buchhaltung ab"-Zeile (Build 1035) blieb ein ueberzaehliges
+  // </div> in der Auftraggeber-Zeile stehen, das die settings-group zu frueh schloss.
+  // Alle folgenden Zeilen fielen aus dem Kasten. Jetzt korrigiert.
+  // Build 1037: In Build 1036 hatte ich beim Entfernen des ueberzaehligen </div> eines
+  // ZU VIEL genommen — view-profil wurde dadurch nicht geschlossen, und die fixed-Nav
+  // (das Dock) lag im view-profil-Container mit overflow:hidden und war unsichtbar.
+  // Zwei fehlende </div> ergaenzt, Gesamt-Balance verifiziert (Views liegen flach im
+  // body, kein App-Wrapper -> vor <nav> muessen 0 divs offen sein).
+  // Build 1038 [ENSO-BALKEN-FIX]: Bei niedrigem Fortschritt (z.B. 8 offen = 36%) klebte
+  // ein dunkler Balken quer oben am Kreis. Ursache: der Deck-Keil begann 34° VOR dem
+  // Bogenende, sodass Body-Ende und das ans Ende gedrehte Tail-Bild sich ueberlappten
+  // und aufaddierten. Fix: Keil beginnt jetzt NACH dem Bogenende (Aend+10), der Body
+  // ragt minimal ins Tail und die Naht verschmilzt — durchgehender Strich, echter Auslauf.
+  // Build 1039: Auftraggeber- und KI-Schluessel-Zeile klebten nebeneinander. Der
+  // Auftraggeber-settings-row fehlte ein schliessendes </div> (Rest aus 1036).
+  // Ergaenzt — Gruppe wieder als Liste, Gesamt-Balance + Nav-Tiefe verifiziert.
+  // Build 1040: "Buchhaltung ab" zeigte rechts "automatisch", was klang, als koenne
+  // man nichts eintragen. Tatsaechlich oeffnet ein Tipp die Datumseingabe. Jetzt steht
+  // dort "Antippen" (wenn noch kein Datum gesetzt) bzw. das gesetzte Datum.
+  // Build 1041: "Antippen" aus der Buchhaltung-ab-Zeile entfernt — rechts bleibt leer,
+  // bis ein Datum gesetzt ist.
+  // Build 1042 [BELEG-DETAIL UEBERSICHTLICHER]: Die Detailansicht zeigte alle Felder als
+  // editierbare Zeilen — auch die leeren (Datum, Regie, Beginn, Ende, Folge ...). Jetzt
+  // erscheint zuerst eine kompakte Read-only-Vorschau, die NUR gefuellte Felder zeigt
+  // (_dokDispBlock + _dispRow, das leere ueberspringt). Klick auf den Header "ERKANNTE
+  // DATEN" schaltet ueber window._dokEditOpen auf den vollen Editor zum Nachtragen und
+  // zurueck. Speicherlogik unveraendert.
+  // Build 1043 [BELEG-DETAIL, 6 Punkte]: (1) Ende ist jetzt ein Zeitfeld wie Beginn.
+  // (2) Kein Datum erkannt -> Aufnahmedatum des Fotos (EXIF) als Fallback. (3) "Kein
+  // passender Termin"-Kachel klappt die drei Optionen (Kalender/Neuer Termin/Keinen)
+  // erst auf Klick auf. (4) Header "ERKANNTE DATEN" oeffnet direkt den Editor, ohne
+  // Zusatz-Label. (5) "Vorschau zum Abgleichen"-Text raus. (6) GVL-Button entfernt —
+  // Staffel/Folge/Takes GVL in der Uebersicht sind jetzt klickbar und oeffnen das GVL-Menue.
+  // Build 1044: "Tippen = Vollbild"-Hinweis aus dem Dispo-Foto-Vorschauscreen entfernt.
+  // Die Funktion bleibt — ein Tap auf das Foto oeffnet weiterhin die Vollbildansicht,
+  // nur das Label ist weg.
+  // Build 1045: "Nochmal analysieren" ist jetzt ein dezentes Wiederholungssymbol (Kreis-
+  // pfeil) unten rechts im Vorschaufoto, statt eines grossen Buttons. Der grosse Button
+  // erscheint nur noch bei der Erstanalyse ("KI-Analyse"); sobald erkannt wurde, genuegt
+  // das Icon. event.stopPropagation verhindert, dass der Tap zugleich Vollbild oeffnet.
+  // Build 1046 [BELEG-DETAIL, mehrere Punkte]: (P1) "ERKANNTE DATEN"- und "Kein passender
+  // Termin"-Karten erscheinen erst nach der KI-Analyse; vorher nur der KI-Analyse-Button.
+  // (P2) Refresh-Icon im Foto fing auf iOS den Touch nicht ab und oeffnete Vollbild —
+  // jetzt eigenes ontouchend mit preventDefault, analysiert wirklich neu. (P3/P4) Felder
+  // direkt editierbar ohne Extra-Klick; nur gefuellte Felder + immer Datum. Takes, Staffel
+  // und Folge oeffnen bei Klick das GVL-Menue. (P5) EXIF-Datum bleibt reiner Fallback, nur
+  // wenn die KI kein Datum liefert. Dateiname unveraendert (EXIF setzt nur d.datum).
+  // Build 1047: Datum-Fallback aus dem Dateinamen. EXIF (Build 1043) griff nicht, weil
+  // die Bilder vor dem Speichern verkleinert werden (resizeImageB64) und dabei die
+  // EXIF-Daten verlieren. Das Datum steht aber im Dateinamen (iOS: "... 2026-07-15 um
+  // 11.06.14.jpeg") — das wird jetzt zuerst geprueft, EXIF bleibt als zweiter Fallback.
+  // Build 1048 [GVL FOLGE-FIX]: Wenn auf dem Dispo keine Folge steht, trug die App
+  // automatisch Folge 1 ein und buchte alle Takes darauf (folge:...||1 an zwei Stellen:
+  // Anzeige in gvlDokBearbeiten und Speichern in gvlDokSave). Falsch — bei fehlender
+  // Folge sollen die Takes der ganzen Staffel zugeordnet bleiben (folge=0), damit Tim
+  // sie als Durchschnitt ueber die Folgen verteilen kann. Jetzt: fehlende Folge = 0,
+  // Eingabefeld bleibt leer (Platzhalter). folge=0 wird in der GVL-Auswertung bereits
+  // als "ganze Staffel" behandelt.
+  // Build 1049: Das Warteschlangen-Banner (position:fixed, top:0) lag ueber dem Header
+  // des Dokumente-Views und ueberlappte die "10 Dok. · 128 archiv."-Zeile. Jetzt schiebt
+  // es den View um seine eigene Hoehe nach unten (paddingTop), und beim Schliessen wird
+  // das wieder entfernt.
+  // Build 1050 [EINE ZAHL UEBERALL]: Heute zeigte via MEV6 die korrekten offenen Zahlungen
+  // (2), aber die Zahlungen-Kachel im Buch (grünes Badge) und das rote Buch-Tab-Badge
+  // nutzten noch die Legacy-Zaehlung _holviOffenCount (10). Beide jetzt auf dieselbe
+  // MEV6-Quelle (_zahlungsArbeitCount) umgestellt — eine Zahl in allen Ansichten.
+  // Build 1051: In der Zahlungs-Diagnose wird jetzt der Verwendungszweck des Bank-
+  // eingangs angezeigt (z.B. "VZ: RG 01/2026, ..."), mit hervorgehobener Rechnungs-/
+  // Gutschriftsnummer. So findet man den passenden Beleg schneller — die Info stand
+  // vorher nur im Backup, nicht in der Ansicht.
+  // Build 1052: Schwalben-Symbol in jeder Rechnungszeile (rechts). Antippen faerbt es
+  // gruen und markiert die Rechnung als abgeschickt (r.versendet, in localStorage
+  // gespeichert). event.stopPropagation verhindert, dass zugleich das Rechnungs-Sheet
+  // aufgeht. Motiv: japanische Schwalbe (tsubame), passend zum Tusche-Design.
+  // Build 1053: Statt Schwalbe jetzt ein Origami-Papierflieger als "abgeschickt"-Marke
+  // (Tim-Wunsch). Zwei gefaltete Flaechen + Mittelgrat, grau=offen / gruen=abgeschickt.
+  // Build 1054 [PROBLEMFALL-WIDERSPRUCH]: Ein bereits verankerter Eingang (grüner Haken
+  // "Anker gesetzt", in dbv2.zahlungsgruppen) wurde weiter als Problemfall gezaehlt und
+  // gelistet, weil der problem-Check — anders als der offen-Check — nicht pruefte, ob der
+  // Eingang schon geschrieben ist. Ergebnis: gruener Haken UND Problemfall zugleich.
+  // Jetzt schliesst der problem-Bucket verankerte Eingaenge aus (&& !_mev6IstGeschrieben).
+  // Build 1055 [dbv2-SYNC bei Feld-Edit]: Nachgewiesener Bug — ein Studio-Edit an einem
+  // bestaetigten Beleg wurde nur in db.dokumente gespeichert, nie nach dbv2.abrechnungen
+  // synchronisiert. Match-Engine und Jahresabschluss lesen aber dbv2, also blieb der
+  // Eingang "offen" trotz korrektem Studio im Dokument. Jetzt laeuft nach einer Studio-
+  // Aenderung an einem bestaetigten Beleg die dbv2-Konsolidierung fuer genau diesen
+  // Beleg nach. Kein Masseneingriff, nur der editierte Beleg.
+  // Build 1056: Das Suchfeld ("Studio, Produktion, Datum…") filterte die Dokumenten-/
   // Archivliste nicht — rDokumente las es gar nicht aus. Jetzt filtert es nach Studio,
   // Titel/Produktion, Datum (auch TT.MM.JJJJ), Dateiname, Gutschrift-/Beleg-Nr., Rolle,
   // Regie, Beschreibung. Mehrere Woerter = UND-Verknuepfung. Gilt auch fuers Archiv.
@@ -4301,7 +5860,7 @@ window._BETA_TESTER = (function(){
   // Build 1401: Zwei Termine am selben Tag im selben Studio, Titel hilft nicht weiter (im Kalender steht nur das Studio): Uhrzeit, Takes und Rolle entscheiden, sonst fragt die App statt zu raten.
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
-  if(elH) elH.textContent = '1424';
+  if(elH) elH.textContent = '1425';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -17225,12 +18784,16 @@ function dl1368Lesen(text){
     if(!(a && JSON.stringify(a.f)===JSON.stringify(f))) window._dl1370.g22.push(['besetzung',nk,o]); });
   // Build 1424 (Tim 25.12.2026): Gagen aus gelesenen Abrechnungen, Feld "gagen": [{termin_id, datum, titel, takes, kommgage, rate, betrag, quelle, vorwahl}].
   // Nur Termine ohne Satz und ohne Komm-Gage, nur wenn Datum und Takes noch stimmen. Pauschalen: kommgage = Betrag, rate = 0.
-  window._dl1370.gg=(Array.isArray(j.gagen)?j.gagen:[]).map(function(g){ var t=byId[g.termin_id], kg=parseFloat(g.kommgage)||0, r=parseFloat(g.rate)||0, tk=parseInt(g.takes)||0, st='';
+  // Build 1425 (Tim 25.12.2026): "ersetzt":{kommgage, rate} ersetzt eine Schaetzung (_gageSchaetzung1370) durch den abgerechneten Betrag. Nur wenn
+  // das Kennzeichen noch da ist und im Termin noch genau der geschaetzte Satz steht; von Hand eingetragene Gagen bleiben. Betrag 0 = an einem anderen Tag mit abgerechnet.
+  window._dl1370.gg=(Array.isArray(j.gagen)?j.gagen:[]).map(function(g){ var t=byId[g.termin_id], kg=parseFloat(g.kommgage)||0, r=parseFloat(g.rate)||0, tk=parseInt(g.takes)||0, st='', er=_gageErsetzbar1425(t, g.ersetzt);
     if(!t || t.datum!==g.datum) st='kein passender Termin';
-    else if(parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0) st='Gage steht schon im Termin (bleibt)';
+    else if(!er && (parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0)) st=t._gageBeleg1424 ? 'schon übernommen' : 'Gage steht schon im Termin (bleibt)';
     else if((parseInt(t.takes)||0)!==tk) st='Takes geändert: '+(t.takes||0)+' statt '+tk;
-    else if(!(kg>0) || Math.abs(kg+tk*r-(parseFloat(g.betrag)||0))>0.01) st='Betrag passt nicht';
-    return {g:g, t:t, kg:kg, r:r, ok:!st, an:!st && g.vorwahl!==false, st:st}; });
+    else if(!er && t._gageBeleg1424 && !(parseFloat(g.betrag)>0)) st='schon übernommen';
+    else if((!(kg>0) && !(er && parseFloat(g.betrag)===0)) || Math.abs(kg+tk*r-(parseFloat(g.betrag)||0))>0.01) st='Betrag passt nicht';
+    var alt=er ? _gageRechnen1425(t) : null;
+    return {g:g, t:t, kg:kg, r:r, er:er, alt:alt, ok:!st, an:!st && g.vorwahl!==false, st:st}; });
   // Titel vereinheitlichen (Datei-Feld titel_offiziell: alter Titel -> geprueft offizieller Titel)
   var TO=j.titel_offiziell||{}; window._dl1370.tit=[]; window._dl1370.titAn=true;
   Object.keys(TO).forEach(function(alt){ var neu=String(TO[alt]||'').trim(), a=String(alt).trim().toLowerCase(); if(!neu || a===neu.toLowerCase()) return;
@@ -17239,6 +18802,11 @@ function dl1368Lesen(text){
   });
   dl1368Zeigen();
 }
+// Build 1425: Schaetzung noch unveraendert? Kennzeichen da und Satz genau wie in der Datei erwartet
+function _gageErsetzbar1425(t, e){
+  return !!(t && e && t._gageSchaetzung1370 && Math.abs((parseFloat(t.kommgage)||0)-(parseFloat(e.kommgage)||0))<0.001 && Math.abs((parseFloat(t.rate)||0)-(parseFloat(e.rate)||0))<0.001);
+}
+function _gageRechnen1425(t){ return Math.round(((parseFloat(t.kommgage)||0)+(parseInt(t.takes)||0)*(parseFloat(t.rate)||0))*100)/100; }
 function dl1368Zeigen(){
   var L=window._dl1368||[];
   var el=document.getElementById('dl1368-sheet');
@@ -17256,7 +18824,8 @@ function dl1368Zeigen(){
   var h='<div style="padding:14px 16px 10px;border-bottom:1px solid var(--hair)">'
     +'<div style="font-size:17px;font-weight:700;color:var(--ink)">'+(nurG?'Gagen aus Abrechnungen':'Dispo-Referenz')+'</div>'
     +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+(nurG?nGG+' von '+gg.length+' Terminen · '+fmtEur(sGG):L.length+' Dispos · '+n+' zum Übernehmen'+(nGG?' · '+nGG+' Gagen':''))+'</div>'
-    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">'+(nurG?'Nur Termine ohne Gage werden gefüllt. Rückgängig über den Verlauf.':'Nur leere Felder werden gefüllt, Schätzungen durch Abrechnungen ersetzt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.')+'</div>'
+    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">'+(nurG?(function(){ var er=gg.filter(function(x){ return x.an&&x.er; }), d=er.reduce(function(a,x){ return a+(parseFloat(x.g.betrag)||0)-(x.alt||0); },0);   // Build 1425
+        return er.length ? er.length+' geschätzte Gagen werden durch die abgerechneten Beträge ersetzt ('+(d<0?'\u2212':'+')+fmtEur(Math.abs(d))+'). Was du selbst eingetragen hast, bleibt. Takes ändern sich nicht. Rückgängig über den Verlauf.' : 'Nur Termine ohne Gage werden gefüllt. Rückgängig über den Verlauf.'; })():'Nur leere Felder werden gefüllt, Schätzungen durch Abrechnungen ersetzt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.')+'</div>'
     +(function(){ var E=window._dl1370; var nl=(E&&E.lauf)?E.lauf.length:0, nlf=(E&&E.lf)?E.lf.length:0, n22=(E&&E.g22)?E.g22.length:0; if(!E||(!E.liste.length&&!nl&&!nlf&&!n22)) return ''; var m=E.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length;
         return '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.an?'checked':'')+' onchange="window._dl1370.an=this.checked;dl1368Zeigen()" style="width:18px;height:18px"> '+[m?'Sender und geschätzte Dispo-Gage für '+m+' Termine':'', nl?'Laufzeit für '+nl+' Produktionen':'', nlf?'Minuten für '+nlf+' Folgen':'', n22?n22+' geprüfte GVL-Angaben (Sendetermine, Folgen deiner Rolle)':''].filter(Boolean).join(', ')+' eintragen</label>'; })()
     +(function(){ var E=window._dl1370; if(!E) return ''; var h2='';   // Build 1380
@@ -17287,7 +18856,8 @@ function dl1368Zeigen(){
   gg.forEach(function(x,i){ var g=x.g; h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--hair)">'   // Build 1424
     +(x.ok?'<input type="checkbox" '+(x.an?'checked':'')+' onchange="window._dl1370.gg['+i+'].an=this.checked;dl1368Neu1424()" style="width:20px;height:20px;margin-top:2px;flex:none">':'<div style="width:20px;flex:none"></div>')
     +'<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;color:var(--ink)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+String(g.datum||'').split('-').reverse().join('.')+' · '+esc(g.titel||'')+'</span><span style="white-space:nowrap">'+fmtEur(parseFloat(g.betrag)||0)+'</span></div>'
-    +'<div style="font-size:12px;color:var(--ink2);margin-top:2px">'+(x.r>0?fmtEur(x.kg)+' + '+g.takes+' Takes × '+fmtEur(x.r):'Festbetrag laut Abrechnung, '+g.takes+(parseInt(g.takes)===1?' Take':' Takes')+' im Termin')+'</div>'
+    +'<div style="font-size:12px;color:var(--ink2);margin-top:2px">'+(x.r>0?fmtEur(x.kg)+' + '+g.takes+' Takes × '+fmtEur(x.r):(parseFloat(g.betrag)===0?'an einem anderen Tag mit abgerechnet':'Festbetrag laut Abrechnung')+(parseInt(g.takes)>0?', '+g.takes+(parseInt(g.takes)===1?' Take':' Takes')+' im Termin':''))
+      +(x.er?(Math.abs(x.alt-(parseFloat(g.betrag)||0))<0.01?' · Schätzung stimmt':' · statt geschätzt '+fmtEur(x.alt)):'')+'</div>'
     +'<div style="font-size:11px;color:'+(x.ok?'var(--ink3)':'var(--warm)')+';margin-top:2px">'+esc(x.st||g.quelle||'')+'</div></div></div>'; });
   h+='</div><div style="display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--hair)">'
     +'<div onclick="dl1368Schliessen()" style="flex:1;text-align:center;padding:13px;border:1px solid var(--hair);border-radius:12px;font-weight:600;color:var(--ink);cursor:pointer">Schließen</div>'
@@ -17345,8 +18915,11 @@ function dl1368Uebernehmen(){
     }
   });
   var nG24=0;   // Build 1424
-  (D.gg||[]).forEach(function(x){ var t=x.t; if(!x.an || !t || parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0) return;
-    t.kommgage=x.kg; if(x.r>0) t.rate=x.r; t._gageBeleg1424={betrag:parseFloat(x.g.betrag)||0, quelle:String(x.g.quelle||'').slice(0,120), am:today()}; nG24++; });
+  (D.gg||[]).forEach(function(x){ var t=x.t; if(!x.an || !t) return;
+    var er=x.er && _gageErsetzbar1425(t, x.g.ersetzt), vor=null;   // Build 1425: Schaetzung durch Abrechnung ersetzen
+    if(!er && (parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0)) return;
+    if(er){ vor={kommgage:t.kommgage, rate:t.rate}; delete t._gageSchaetzung1370; delete t.kommgage; delete t.rate; }
+    if(x.kg>0) t.kommgage=x.kg; if(x.r>0) t.rate=x.r; t._gageBeleg1424={betrag:parseFloat(x.g.betrag)||0, quelle:String(x.g.quelle||'').slice(0,120), am:today()}; if(vor) t._gageBeleg1424.vorher=vor; nG24++; });
   var nL=0;
   // Build 1380: Titel vereinheitlichen zuerst, damit Laufzeit und deutscher Titel unter dem neuen Schluessel landen
   var nT=0, g9=_g1369(); if(!g9.alias) g9.alias={}; if(!g9.laufQ) g9.laufQ={}; if(!g9.titelDe) g9.titelDe={}; if(!g9.titelDeQ) g9.titelDeQ={};
