@@ -5860,7 +5860,7 @@ window._BETA_TESTER = (function(){
   // Build 1401: Zwei Termine am selben Tag im selben Studio, Titel hilft nicht weiter (im Kalender steht nur das Studio): Uhrzeit, Takes und Rolle entscheiden, sonst fragt die App statt zu raten.
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
-  if(elH) elH.textContent = '1428';
+  if(elH) elH.textContent = '1429';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -13983,6 +13983,20 @@ var _FK1417={
   'bakugan|S5':{r:'benton',f:[1,7,9,11,12,13],n:13}, 'the diplomat|S1':{r:'tom',f:[1,2,3,4,5,6],n:6},
   'medusa|S2':{r:'danger',f:[1,2,3,4,5,6,7,8,9,10,11,12],n:12,h:1}   // Build 1422 (Tim 24.12.2026): Durchschnitt, VSI erlaubt keine Dispo-Fotos; TMDB nennt Danger in 24 von 24 Folgen
 };
+// ── Build 1429 (Tim 25.12.2026): Zahl der Folgen neben der Staffel ─────────────────────────────────
+// Nur belegte Zahlen, sonst "Folgenzahl nicht geprüft". Reihenfolge: Jahrespruefung (db.gvl1369.besetzung[...].n), _FK1417.n, diese Liste.
+// Aus der Zahl der Laufzeiten (laufFolge) wird absichtlich nicht geraten: dort koennen auch nur die eigenen Folgen stehen.
+var _SN1429={
+  // TheTVDB, vollstaendige Folgenlisten der Staffel
+  "all the light we cannot see|S1":4, "annika|S2":6, "beyond paradise|S1":6, "blue bloods|S13":21, "blue eye samurai|S1":8, "death in paradise|S12":8, "domina|S2":8, "dr. death|S2":8, "echo|S1":5, "fargo|S5":10, "fatal seduction|S1":14, "from|S2":10, "gangs of oslo|S1":6, "hashotrim|S2":8, "heartland|S15":10, "heartland|S16":15, "heels|S2":8, "hijack|S1":7, "hudson & rex|S5":20, "la legge (lidia poet)|S1":6, "leverage: redemption|S2":13, "magnum p.i.|S5":20, "masters of the air|S1":9, "minx|S2":8, "monarch: legacy of monsters|S1":10, "ncis (navy cis)|S20":22, "non mi lasciare|S1":8, "queen charlotte|S1":6, "sas rogue heroes|S1":6, "secret invasion|S1":6, "silo|S1":10, "snowfall|S6":10, "station 19|S6":18, "the big door prize|S2":10, "the gilded age|S2":8, "the gold|S1":6, "the lincoln lawyer|S2":10, "the new look|S1":10, "the witcher|S3":8, "them|S2":8, "three pines|S1":8, "transatlantic|S1":7, "upload|S3":8,
+  // Nachrecherche 25.12.2026 (Wikipedia, TMDB, TheTVDB, TV Guide, CNC, Netflix-Berichte)
+  "appropriate adult|S1":2, "dafne and the rest|S1":8, "fbi|S5":23, "frasier (2023)|S1":10, "la jauria|S2":8, "ncis: los angeles|S14":21, "outer banks|S3":10, "quantum leap|S1":18, "so help me todd|S1":21, "sous contrôle|S1":6, "the equalizer|S3":18, "the game|S2":10
+};
+function _staffelN1429(key, sk){
+  if(!/^S[1-9]/.test(sk)) return 0;
+  var tk=key+'|'+sk, d=((_g1369Ro().besetzung)||{})[tk], b=_FK1417[tk];
+  return parseInt(d&&d.n)||parseInt(b&&b.n)||_SN1429[tk]||0;
+}
 // Studio zaehlt ueber das Staffelende hinaus: Folge 7 bis 12 der Staffel 2 = Staffel 3, Folge 1 bis 6 (Gastrollen Brendan, Lorcan, Paula).
 // re: "RE 202/207" ist Folge 202, Take 207, kein Folgenbereich.
 var _FS1417={ 'harry wild':{von:'S2', ab:7, bis:12, minus:6, nach:3, re:{'2,7':[2]}} };
@@ -14002,7 +14016,15 @@ function _fk1417(key, sk, st, bek){
   if(f && x.q==='ki' && bek && Object.keys(bek).some(function(n){ return f.indexOf(parseInt(n))<0; })) f=null;
   return {f:f, n:x.n||0, q:x.q||'liste', h:x.h||0};
 }
-function _fkText1417(f){ return f.length>1?f.slice(0,-1).join(', ')+' und '+f[f.length-1]:String(f[0]); }
+// Build 1429: zusammenhaengende Folgen als "9 bis 22" statt einzeln aufgezaehlt, zwei Folgen bleiben "9 und 10"
+function _fkText1417(f){
+  var L=f.map(Number).sort(function(a,b){ return a-b; }), T=[], i=0;
+  while(i<L.length){ var j=i; while(j+1<L.length && L[j+1]===L[j]+1) j++;
+    if(j-i>=2) T.push(L[i]+' bis '+L[j]); else for(var q=i;q<=j;q++) T.push(String(L[q]));
+    i=j+1; }
+  return T.length>1?T.slice(0,-1).join(', ')+' und '+T[T.length-1]:(T[0]||'');
+}
+function _fkAlle1429(f, n){ return n>0 && f.length>=n && _alle1422(n).every(function(q){ return f.indexOf(q)>=0; }); }
 function _fsAnwenden1417(prods){
   Object.keys(prods).forEach(function(k){
     var p=prods[k], S=_FS1417[k], a=S&&p.staffeln[S.von];
@@ -14064,7 +14086,10 @@ function _fkHtml1417(i, key, sk, st, V, rolle){
   if(x && x.n && mx>x.n) h+='<div style="margin-top:10px;font-size:12px;line-height:1.5;color:var(--orange)">Auf den Dispos steht Folge '+mx+', die Staffel hat aber nur '+x.n+' Folgen. Vermutlich hat das Studio weitergezählt. Prüf vor dem Melden, ob das schon die nächste Staffel ist.</div>';
   if(x && x.f && !V.hand){
     if(x.h) h+='<div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink2)">'+wer+' ist eine Hauptrolle, deshalb sind alle '+x.f.length+' Folgen angenommen. Einzeln je Folge ist das nicht belegt.</div>';   // Build 1422
-    else h+='<div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink2)">'+wer+' kommt '+(x.q==='hand'?'nach deiner Angabe':x.q==='ki'?'laut Recherche (KI)':'laut Besetzungsliste')+' in Folge '+_fkText1417(x.f)+' vor.'+(gesch?' Nur dorthin gehen geschätzte Takes.':'')+'</div>';
+    else { var alle29=_fkAlle1429(x.f, _staffelN1429(key, sk));   // Build 1429
+      h+='<div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink2)">'+wer+' kommt '+(x.q==='hand'?'nach deiner Angabe':x.q==='ki'?'laut Recherche (KI)':'laut Besetzungsliste')+(alle29?' in allen Folgen vor.':' in Folge '+_fkText1417(x.f)+' vor.'+(gesch?' Nur dorthin gehen geschätzte Takes.':''))+'</div>';
+      // Die App beginnt am 18.01.2023, Folge 1 bis 8 wurden vorher aufgenommen, liefen aber auch 2023 (Sat.1 ab 31.01.2023)
+      if(key==='ncis (navy cis)' && sk==='S20' && x.q==='liste') h+='<div style="margin-top:4px;font-size:12px;line-height:1.5;color:var(--orange)">Folge 1 bis 8 liefen auch 2023 bei Sat.1, stehen aber nicht in der App. Hast du sie gesprochen, melde sie mit.</div>'; }
     var fremd=Object.keys(bek).map(Number).filter(function(n){ return x.f.indexOf(n)<0; });
     if(fremd.length) h+='<div style="margin-top:4px;font-size:12px;line-height:1.5;color:var(--orange)">Folge '+_fkText1417(fremd)+' steht auf der Dispo, aber nicht in dieser Liste. Die gezählten Takes bleiben, bitte prüfen.</div>';
   } else if(!V.hand && V.vListe.some(function(y){ return y.plus>0 && !y.bek; })) h+='<div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--ink3)">Nicht geprüft, ob '+wer+' in jeder aufgefüllten Folge vorkommt.</div>';
@@ -14224,14 +14249,14 @@ function _gvlDetRender1377(){
     var nF=V.nF, genau=V.genau, vert=V.vert, vListe=V.vListe, pts=V.pts, anteil=V.anteil||0, nAntA=V.nF;
     var avg=nF?Math.round(st.takes_summe/nF):0, kat=film?V.kat:null, geschaetzt=false;
     var _nq=V.nQ, recherchiert=!V.belegt && !V.hand && (_nq==='import'||_nq==='ki');
-    var kopf='<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)">'+(film?'Film':sk==='S0'?'Ohne Staffel':'Staffel '+st.staffel)+' · in ARTSYS eintragen</div>'
+    var kopf='<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)">'+(film?'Film':sk==='S0'?'Ohne Staffel':'Staffel '+st.staffel+(function(n){ return n?' · '+n+(n===1?' Folge':' Folgen'):' · Folgenzahl nicht geprüft'; })(_staffelN1429(k.key, sk)))+'</div>'   // Build 1429: vorher "in ARTSYS eintragen", steht jetzt in der Zeile darunter
       +'<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px">'
       +'<div style="'+serif+';font-size:40px;line-height:1;color:var(--accent)">'+(film||genau?_gvlFmt1377(st.takes_summe):(nF?_gvlFmt1377(avg):'–'))+'</div>'
       +'<div style="font-size:14px;color:var(--ink2)">'+(film?'Takes':genau?'Takes in '+fks.length+(fks.length===1?' Folge':' Folgen')+', je Folge wie unten':vert?'Takes je Folge im Schnitt':'Takes je Folge')+'</div>'
       +(kat?'<div style="margin-left:auto;'+serif+';font-size:18px;color:var(--accent);border:1px solid var(--accent2);border-radius:8px;min-width:34px;height:34px;padding:0 4px;box-sizing:border-box;display:flex;align-items:center;justify-content:center">'+(kat.k==='P'?'3 P':kat.k)+'</div>':'')
       +'</div>'
       +(vert?'<div style="font-size:12px;color:var(--ink2);margin-top:6px;line-height:1.5">So in ARTSYS eintragen: je Folge der Wert unten'+(pts?' · ≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):(lauf?'':' · Laufzeit fehlt für die Kategorie'))+'</div>':'')
-      +(vert?'':'<div style="font-size:12px;color:var(--ink3);margin-top:6px">'+(genau?'Alle Takes haben eine Folgennummer, nichts zu verteilen.'+(pts?' · ≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):''):(film?'':_gvlFmt1377(st.takes_summe)+' Takes ÷ '+(nF||'?')+' Folgen')+(kat?(film?'':' · ')+'≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):(lauf?'':(film?'':' · ')+'Laufzeit fehlt für die Kategorie')))+'</div>');
+      +(vert?'':'<div style="font-size:12px;color:var(--ink3);margin-top:6px">'+(film||genau||nF?'In ARTSYS eintragen · ':'')+(genau?'Alle Takes haben eine Folgennummer, nichts zu verteilen.'+(pts?' · ≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):''):(film?'':_gvlFmt1377(st.takes_summe)+' Takes ÷ '+(nF||'?')+' Folgen')+(kat?(film?'':' · ')+'≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):(lauf?'':(film?'':' · ')+'Laufzeit fehlt für die Kategorie')))+'</div>');
     var _gz=_gvlGrenzen1388(lauf), _stf=function(m){ return m<40?0:m<=50?1:m<=65?2:m<=84?3:m<=105?4:5; }, _eig=Object.keys(lf).some(function(x){ return x.indexOf(k.key+'|'+sk+'|')===0 && _stf(lf[x])!==_stf(lauf); });   // nur wenn eine Folge in einer anderen Stufe liegt   // Build 1388
     kopf+=(_gz?'<div style="font-size:12px;color:var(--ink2);margin-top:6px;line-height:1.5">'+_gz+(_eig?' Folgen mit eigener Laufzeit können andere Grenzen haben.':'')+'</div>':'');
     var stp='<div style="display:flex;gap:8px;margin-top:14px">'
