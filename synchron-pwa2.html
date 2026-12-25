@@ -5860,7 +5860,7 @@ window._BETA_TESTER = (function(){
   // Build 1401: Zwei Termine am selben Tag im selben Studio, Titel hilft nicht weiter (im Kalender steht nur das Studio): Uhrzeit, Takes und Rolle entscheiden, sonst fragt die App statt zu raten.
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
-  if(elH) elH.textContent = '1425';
+  if(elH) elH.textContent = '1428';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -6036,6 +6036,18 @@ function _backupBanner(){
 // Termin des Tages noch geschaetzt, steht "ca." davor und die Summe ist auf
 // ganze Euro gerundet. Bei nur einem Termin erscheint nichts, die Summe
 // wuerde die Karte darueber nur wiederholen.
+// ── Build 1428 (Tim 25.12.2026): Einnahmen ohne Umsatzsteuer ─────────────────────────────────────
+// Gutschriften der Studios fuehren im Brutto die Gage OHNE Umsatzsteuer (268,00 + 7 % = 286,76). Eigene Rechnungen (Klasse 3) und
+// einzelne Gutschriften nach demselben Muster (Klasse 2, TW-0001-2026) fuehren im Brutto den Endbetrag MIT Umsatzsteuer (250,00 -> 267,50).
+// Dadurch zaehlten sie in Mein Jahr und auf der Startseite um die Steuer zu hoch: 2026 16 Belege, 824,00; 2025 2 Belege, 2.433,71.
+// Entschieden wird am Beleg selbst, nicht an der Klasse: Ist ust_betrag genau der im Brutto enthaltene Anteil, wird er abgezogen.
+// Nur Statistik. Gespeicherte Betraege, Offene Honorare, Bankabgleich, Umsatzsteuer und Exporte rechnen unveraendert weiter.
+function _ohneUst1428(a, v){
+  if(!a || !(v>0)) return v;
+  var b=parseFloat(a.brutto)||0, s=parseFloat(a.ust_satz)||0, u=parseFloat(a.ust_betrag)||0;
+  if(!(s>0) || !(b>0) || !(u>0) || Math.abs(b-b/(1+s)-u)>=0.02) return v;
+  return Math.round(v/(1+s)*100)/100;
+}
 function _tagesSumme1213(items){
   try{
     // Build 1231: schon ab EINEM Termin. Vorher erst ab zwei, mit der Annahme, die Karte
@@ -6049,7 +6061,7 @@ function _tagesSumme1213(items){
         if(!(l.termin_id in ids)) return;
         var a = (dbv2.abrechnungen||[]).find(function(x){ return x.id === l.abrechnung_id; });
         if(a && a._ueberholt_durch) return;
-        var v = parseFloat(l.brutto_anteil_display);
+        var v = _ohneUst1428(a, parseFloat(l.brutto_anteil_display));   // Build 1428
         if(v > 0) ids[l.termin_id] += v;
       });
     }
@@ -7416,7 +7428,7 @@ function openDetail(id){
       } else if(ggHat1to10 && Math.abs(t.takes_differenz)<=10){ t.takes_differenz=0; changed2=true; }
     }
     // rate_differenz: wenn Take-Rate von Dispo abweicht aber Tarif-konform
-    if(t.rate_differenz && t.rate_differenz!==0 && abgeleitetesProfile){
+    if(t.rate_differenz && t.rate_differenz!==0 && abgeleitetesProfile && !t._tarif1427){   // Build 1427: anderer Tarif als am Termin bleibt sichtbar
       if(Math.abs(abRate - abgeleitetesProfile.rate) < 0.05){ t.rate_differenz=0; changed2=true; }
     }
     if(changed2) save(db);
@@ -7503,6 +7515,10 @@ function openDetail(id){
         +'<div style="font-size:12px;color:#8a6a3f">'+takeMsg+'</div>'
         +(euroAust>0?'<div style="font-size:13px;font-weight:900;color:'+(takeDiff>0?'var(--orange)':'var(--accent)')+'">'+fmtEur(euroAust)+(takeDiff<0?' zu viel':' ausstehend')+'</div>':'')
         +'</div>';
+    }
+    if(t._tarif1427){   // Build 1427
+      var _tf27=Math.round(((parseFloat(_kommDiffEff1208)||0)+(parseInt(t.takes_abgerechnet)||0)*(parseFloat(t.rate_differenz)||0))*100)/100;
+      if(_tf27) diffLines += '<div style="font-size:12px;color:#8a6a3f;margin-bottom:6px">Nach <b>'+t._tarif1427.ist+'-Satz</b> abgerechnet, Termin ist '+t._tarif1427.soll+': <b>'+fmtEur(Math.abs(_tf27))+(_tf27<0?' mehr':' zu wenig')+'</b></div>';
     }
     if(t.rate_differenz && t.rate_differenz !== 0){
       diffLines += '<div style="font-size:11px;color:#8a6a3f;margin-bottom:4px">'
@@ -10179,6 +10195,59 @@ function _schonGebuchterBeleg1318(d){
 // in _SELBST_DIFFERENZ_ZU_TIM_1319; auf false gestellt wuerde eine Dispo-Differenz nicht mehr anhalten.
 var _SELBST_DIFFERENZ_ZU_TIM_1319 = true;
 
+// ── Build 1427 (Tim 25.12.2026): Paket "1-10 Takes" nach einem anderen Tarif als am Termin ─────────
+// Arena druckt Grundgage und die ersten zehn Takes als einen Betrag: TV 80 + 10 x 4 = 120, Streaming 85 + 10 x 4,20 = 127, Kino 150.
+// Geprueft wurde bisher nur mit dem Satz des Termins. Steht dort Streaming und das Studio rechnet TV ab, war 120 kein Paket, und die App
+// meldete "10 Takes zu wenig, Grundgage 35 zu viel". Jetzt entscheidet der Satz auf dem Beleg. Liefert null, wenn der bisherige Weg passt
+// (gleicher Tarif), wenn der Termin den Betrag selbst als Grundgage fuehrt oder eine individuelle Gage hat (nicht raten).
+function _paketTarif1427(gg, takes, rate, dK, dR){
+  gg=parseFloat(gg)||0; rate=parseFloat(rate)||0; takes=parseInt(takes)||0; dK=parseFloat(dK)||0; dR=parseFloat(dR)||0;
+  if(!(gg>0) || (!rate && takes)) return null;
+  var gl=function(a,b){ return Math.abs(a-b)<0.01; }, N=['TV','Streaming','Kino'], T=GL_TARIFE;
+  for(var i=0;i<T.length;i++){
+    if(!gl(T[i][0]+10*T[i][1], gg) || (rate && !gl(T[i][1], rate))) continue;
+    if(!dK) return rate ? {komm:T[i][0], rate:T[i][1], name:N[i], anders:false} : null;
+    if(gl(dK, gg) || gl(dK, T[i][0])) return null;
+    for(var j=0;j<T.length;j++) if(gl(T[j][0], dK) && (!dR || gl(T[j][1], dR))) return {komm:T[i][0], rate:T[i][1], name:N[i], statt:N[j], anders:true};
+    return null;
+  }
+  return null;
+}
+// Takes laut Beleg einschliesslich Paket: aus dem Brutto, sonst gelesene Takes + 10 (Regel Build 1167)
+function _paketTakes1427(p, gg, takes, brutto){
+  brutto=parseFloat(brutto)||0; if(!(brutto>0)) return (parseInt(takes)||0)+10;
+  var z=Math.round((brutto-(parseFloat(gg)||0))/p.rate); return z>0 ? z+10 : 10;
+}
+// Dieselbe Regel beim Buchen am Termin. Grundgage und Takegage stehen danach als Tarif da (80 und 4,00 statt 120), damit Termin,
+// Daten-Check und Nachfrage denselben Fehlbetrag nennen.
+function _paketTermin1427(t, gg, takes, rate, brutto){
+  if(!t) return; delete t._tarif1427;
+  var p=_paketTarif1427(gg, takes, rate, t.kommgage, t.rate); if(!p) return;
+  var eff=_paketTakes1427(p, gg, takes, brutto), dT=parseInt(t.takes)||0, dR=parseFloat(t.rate)||0;
+  t.takes_abgerechnet=eff; t.takes_differenz=dT ? Math.max(dT,10)-eff : 0;
+  if(!p.anders) return;
+  t.kommgage_abgerechnet=p.komm; t.rate_abgerechnet=p.rate;
+  t.kommgage_differenz=Math.round(((parseFloat(t.kommgage)||0)-p.komm)*100)/100;
+  t.rate_differenz=dR ? Math.round((dR-p.rate)*100)/100 : 0;
+  t._tarif1427={ist:p.name, soll:p.statt};
+}
+// Einmalig: schon gebuchte Termine mit genau diesem Muster (Who the Hell is Hamish, Cinephon 28.10.2026: gemeldet war "35 zu viel", es fehlen 7).
+// Nur gerechnete Vergleichsfelder, keine Betraege, Takes, Saetze oder Belege. Geklaerte Differenzen bleiben.
+setTimeout(function(){
+  if(!db || !db.termine || db._mig1427Done) return;
+  var log=[];
+  db.termine.forEach(function(t){
+    if(!t || t.differenz_geklaert || !(parseFloat(t.kommgage_abgerechnet)>0) || !(parseFloat(t.brutto_termin)>0)) return;
+    var gg=parseFloat(t.kommgage_abgerechnet), ra=parseFloat(t.rate_abgerechnet)||0, br=parseFloat(t.brutto_termin);
+    var p=_paketTarif1427(gg, 0, ra, t.kommgage, t.rate); if(!p || !p.anders) return;
+    var z=(br-gg)/p.rate; if(z<-0.001 || Math.abs(z-Math.round(z))>0.001) return;   // Brutto geht mit diesem Tarif nicht auf
+    var alt={komm:t.kommgage_differenz, takes:t.takes_differenz, rate:t.rate_differenz};
+    _paketTermin1427(t, gg, 0, ra, br); log.push({id:t.id, datum:t.datum, titel:t.titel, alt:alt});
+  });
+  db._mig1427Done=true; if(log.length) db._mig1427=log;
+  save(db);
+}, 0);
+
 function _selbstDispoVergleich1319(w, t){
   // w: {grundgage, takes, take_gage, brutto, sonstige}; t: Termin. Dieselbe Logik wie dokMergeIntoTermin
   // (Paket 1-10, Build 1167/1212, Komm.-Gage mit Mindestabrechnung), nur ohne zu schreiben.
@@ -10186,6 +10255,12 @@ function _selbstDispoVergleich1319(w, t){
   var takes = parseInt(w.takes)||0, rate = parseFloat(w.take_gage)||0, brutto = parseFloat(w.brutto)||0;
   var dT = parseInt(t.takes)||0, dR = parseFloat(t.rate)||0, dK = parseFloat(t.kommgage)||0;
   var r = {takes:0, rate:0, komm:0, dispoLeer: !(dT || dK)};
+  var _p1427 = _paketTarif1427(gg, takes, rate, dK, dR);   // Build 1427: Paket mit dem Satz des Belegs
+  if(_p1427){
+    if(dT > 0) r.takes = Math.max(dT, 10) - _paketTakes1427(_p1427, gg, takes, brutto);
+    if(_p1427.anders){ r.komm = Math.round((dK - _p1427.komm)*100)/100; if(dR > 0) r.rate = Math.round((dR - _p1427.rate)*100)/100; r.tarif = {ist:_p1427.name, soll:_p1427.statt, betrag:Math.round((r.komm + Math.max(10, dT - r.takes)*r.rate)*100)/100}; }
+    return r;
+  }
   var r10 = rate || dR;
   var paket = gg > 0 && r10 > 0 && Math.abs(gg - (dK + 10*r10)) < 1.5;
   var eff;
@@ -10207,9 +10282,10 @@ function _selbstDispoVergleich1319(w, t){
 // v.* = Dispo minus Beleg; negativ heisst: Studio hat mehr abgerechnet als die Dispo.
 function _dispoDiffText1330(v){
   var t = [];
+  if(v.tarif) t.push('nach '+v.tarif.ist+' statt '+v.tarif.soll+' abgerechnet, '+fmtEur(Math.abs(v.tarif.betrag))+(v.tarif.betrag<0?' mehr':' weniger'));   // Build 1427
   if(v.takes){ var n = Math.abs(v.takes); t.push(n+' Take'+(n===1?'':'s')+(v.takes<0?' zu viel':' zu wenig')+' abgerechnet'); }
-  if(v.komm) t.push('Grundgage '+fmtEur(Math.abs(v.komm))+(v.komm<0?' zu viel':' zu wenig'));
-  if(v.rate) t.push('Takegage '+fmtEur(Math.abs(v.rate))+(v.rate<0?' zu viel':' zu wenig'));
+  if(v.komm && !v.tarif) t.push('Grundgage '+fmtEur(Math.abs(v.komm))+(v.komm<0?' zu viel':' zu wenig'));
+  if(v.rate && !v.tarif) t.push('Takegage '+fmtEur(Math.abs(v.rate))+(v.rate<0?' zu viel':' zu wenig'));
   return t.join(', ');
 }
 function _selbstStudioGleich1319(a, b){
@@ -10289,11 +10365,15 @@ async function korrekturBuchen1341(dokId){
       dokOpenDetail(id);
       await _selbstWarte1320(function(){ return _dokCurrentId===id; }, 4000);
       await _selbstPause1320(250);
+      var _dm1427=(db.dokumente||[]).find(function(x){ return x.id===id; });
+      if(_dm1427 && _dm1427.sessions && _dm1427.sessions.length){ _dokCurrentId=id; dokBestaetigenMonat(id); }   // Build 1427: mehrere Produktionen auf einem Beleg
+      else {
       dokBestaetigenMitTermin(id, tid);
       var offen=await _selbstWarte1320(function(){ return ctid===tid; }, 5000);
       if(!offen){ ok=false; fehler='Termin ließ sich nicht öffnen'; break; }
       await _selbstPause1320(200);
       saveMergeChanges();
+      }
       await _selbstPause1320(500);
       var dx=(db.dokumente||[]).find(function(x){ return x.id===id; });
       if(!dx || !dx.bestaetigt){ ok=false; fehler='Beleg nicht bestätigt'; break; }
@@ -10301,7 +10381,8 @@ async function korrekturBuchen1341(dokId){
     if(ok){
       var t2=(db.termine||[]).find(function(x){ return x.id===tid; });
       if(t2){
-        t2.brutto_termin=parseFloat(p.neu.brutto)||t2.brutto_termin;
+        var _ns1427=(p.neu.sessions||[]).filter(function(x){ return x.terminId===tid; })[0];   // Build 1427: nur der Anteil dieses Drehtags
+        t2.brutto_termin=parseFloat(_ns1427 ? _ns1427.brutto_termin : p.neu.brutto)||t2.brutto_termin;
         if(p.neu.gutschrift_nr) t2.gutschrift_nr=p.neu.gutschrift_nr;
         t2._korrektur1341={am:new Date().toISOString(), storno:p.storno.gutschrift_nr||null, neu:p.neu.gutschrift_nr||null, diff:p.diff};
       }
@@ -10402,11 +10483,12 @@ function _selbstBewertung1319(d){
         var alt = v2.abrechnung_termin_links.filter(function(l){ return l.termin_id===t.id; })
           .map(function(l){ return v2.abrechnungen.find(function(a){ return a.id===l.abrechnung_id; }); })
           .filter(function(a){ return a && !a._ueberholt_durch && a.pdf_datei_id!==d.id; });
-        if(alt.length && !(korr && korr.termin===t.id)) nein(lbl+': Drehtag schon über '+(alt[0].beleg_nr||'anderen Beleg')+' abgerechnet');
-        if(korr && korr.termin===t.id && !alt.length) nein(lbl+': Korrektur, aber keine gebuchte Abrechnung am Termin');
+        if(alt.length && !_korrHat1427(korr, t.id)) nein(lbl+': Drehtag schon über '+(alt[0].beleg_nr||'anderen Beleg')+' abgerechnet');
+        if(_korrHat1427(korr, t.id) && !alt.length) nein(lbl+': Korrektur, aber keine gebuchte Abrechnung am Termin');
         // Rechenprobe des Drehtags
         var gg = parseFloat(p.grundgage)||0, n = parseInt(p.takes)||0, rt = parseFloat(p.take_gage)||0, so = parseFloat(p.sonstige)||0, b = parseFloat(p.brutto)||0;
         if(b < 0 && gg < 0 && rt > 0) rt = -rt;   // Build 1340: Storno, der Leser liefert die Takegage ohne Minus
+        if(b < 0 && gg < 0 && rt < 0 && n < 0) n = -n;   // Build 1427: RC druckt im Storno Takes UND Satz mit Minus (839/20230701: -28 x -4,00)
         if(gg || n || rt){
           var r1 = Math.abs(gg + n*rt + so - b) < 0.02, r2 = Math.abs(gg + so - b) < 0.02;
           var r3 = n <= 10 && Math.abs(gg + 10*rt + so - b) < 0.02;   // Paket 1-10 als Grundgage + 10 x Rate gedruckt
@@ -10427,8 +10509,8 @@ function _selbstBewertung1319(d){
         // (incl. 10 Takes) 120,00"). Dann ist die Grundgage kein Vergleich zur Dispo-Komm.-Gage, und 120 bei
         // Streaming-Termin heisst: TV-Tarif statt Streaming.
         var _paketGG1340 = !n && !rt && gg > 0 && _dT <= 10 && (Math.abs(gg-120)<0.01 || Math.abs(gg-127)<0.01);
-        if(_paketGG1340) v.komm = 0;
-        if(!istSH && _tarifPaket && _dT > 0 && _dT < 10 && b > 0 && b < Math.round((_dK + 10*_dR)*100)/100 - 0.5)
+        if(_paketGG1340 && !v.tarif) v.komm = 0;
+        if(!istSH && !v.tarif && _tarifPaket && _dT > 0 && _dT < 10 && b > 0 && b < Math.round((_dK + 10*_dR)*100)/100 - 0.5)   // Build 1427: anderer Tarif wird unten gemeldet
           nein(lbl+': '+(_paketGG1340 && Math.abs(b-120)<0.01 && Math.abs(_dK-85)<0.01
             ? 'als TV abgerechnet ('+fmtEur(b)+'), Termin ist Streaming ('+fmtEur(_dK + 10*_dR)+' für 1-10 Takes)'
             : 'unter der Mindestabrechnung ('+fmtEur(b)+' statt '+fmtEur(_dK + 10*_dR)+' für 1-10 Takes)'));
@@ -10471,6 +10553,7 @@ var _selbstLaeuft1320 = false;
 
 async function _selbstBuchenAlle1320(ohneRueckfrage){
   if(_selbstLaeuft1320) return {gebucht:[], uebersprungen:[]};
+  _korrekturNachziehen1427();   // Build 1427
   var kand = _selbstKandidaten1320();
   if(!kand.length){ showToast('Kein eindeutiger Beleg offen'); return {gebucht:[], uebersprungen:[]}; }
   if(!ohneRueckfrage && !confirm(kand.length+(kand.length===1?' eindeutigen Beleg':' eindeutige Belege')+' jetzt buchen?\n\nJede Buchung lässt sich danach einzeln zurücknehmen.')) return {gebucht:[], uebersprungen:[]};
@@ -10520,7 +10603,7 @@ async function _selbstBuchenAlle1320(ohneRueckfrage){
       save(db);
     }
   } finally {
-    _selbstLaeuft1320 = false;
+    _selbstLaeuft1320 = false; _korrekturNachziehen1427();
     try{ dokDetailClose(); }catch(e){}
     try{ var dp=document.getElementById('detail-panel'); if(dp) dp.classList.remove('open'); ctid=null; }catch(e){}
     try{ switchView('dokumente'); }catch(e){}
@@ -15363,7 +15446,7 @@ function rHeute(){
           dbv2.abrechnung_termin_links.forEach(function(l){
             var a=(dbv2.abrechnungen||[]).find(function(x){ return x.id===l.abrechnung_id; });
             if(a && a._ueberholt_durch) return;
-            var v=parseFloat(l.brutto_anteil_display); if(!(v>0)) return;
+            var v=_ohneUst1428(a, parseFloat(l.brutto_anteil_display)); if(!(v>0)) return;   // Build 1428
             _ist1257[l.termin_id]=(_ist1257[l.termin_id]||0)+v;
           });
         }
@@ -18786,14 +18869,26 @@ function dl1368Lesen(text){
   // Nur Termine ohne Satz und ohne Komm-Gage, nur wenn Datum und Takes noch stimmen. Pauschalen: kommgage = Betrag, rate = 0.
   // Build 1425 (Tim 25.12.2026): "ersetzt":{kommgage, rate} ersetzt eine Schaetzung (_gageSchaetzung1370) durch den abgerechneten Betrag. Nur wenn
   // das Kennzeichen noch da ist und im Termin noch genau der geschaetzte Satz steht; von Hand eingetragene Gagen bleiben. Betrag 0 = an einem anderen Tag mit abgerechnet.
+  // Build 1428 (Tim 25.12.2026): "takes_ersetzt": 256 berichtigt geschaetzte Takes auf "takes" (Déserts 256 -> 240, aus der Zahlung zurueckgerechnet).
+  // Nur wenn im Termin noch genau der alte Wert steht; greift auch, wenn die Gage aus einer frueheren Datei schon eingetragen ist (nz).
+  // "schaetzung":"tv" wechselt nur den Tarif einer Schaetzung, das Kennzeichen _gageSchaetzung1370 bleibt (TNT: keine Abrechnung da).
   window._dl1370.gg=(Array.isArray(j.gagen)?j.gagen:[]).map(function(g){ var t=byId[g.termin_id], kg=parseFloat(g.kommgage)||0, r=parseFloat(g.rate)||0, tk=parseInt(g.takes)||0, st='', er=_gageErsetzbar1425(t, g.ersetzt);
+    var tkE=!!(t && g.takes_ersetzt!=null && tk>0 && tk!==parseInt(g.takes_ersetzt) && (parseInt(t.takes)||0)===parseInt(g.takes_ersetzt) && (t.gvl_takes_detail||[]).length<2),   // Build 1428
+      nz=!!(tkE && !er && t._gageBeleg1424 && Math.abs((parseFloat(t._gageBeleg1424.betrag)||0)-(parseFloat(g.betrag)||0))<0.01 && Math.abs((parseFloat(t.kommgage)||0)+(parseInt(t.takes)||0)*(parseFloat(t.rate)||0)-(parseFloat(g.betrag)||0))<0.01);
     if(!t || t.datum!==g.datum) st='kein passender Termin';
-    else if(!er && (parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0)) st=t._gageBeleg1424 ? 'schon übernommen' : 'Gage steht schon im Termin (bleibt)';
-    else if((parseInt(t.takes)||0)!==tk) st='Takes geändert: '+(t.takes||0)+' statt '+tk;
+    else if(!er && !nz && (parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0)) st=(t._gageBeleg1424 || (g.schaetzung && t._gageSchaetzung1370 && t._gageSchaetzung1370.tarif===g.schaetzung)) ? 'schon übernommen' : 'Gage steht schon im Termin (bleibt)';
+    else if((parseInt(t.takes)||0)!==tk && !tkE) st='Takes geändert: '+(t.takes||0)+' statt '+tk;
     else if(!er && t._gageBeleg1424 && !(parseFloat(g.betrag)>0)) st='schon übernommen';
     else if((!(kg>0) && !(er && parseFloat(g.betrag)===0)) || Math.abs(kg+tk*r-(parseFloat(g.betrag)||0))>0.01) st='Betrag passt nicht';
     var alt=er ? _gageRechnen1425(t) : null;
-    return {g:g, t:t, kg:kg, r:r, er:er, alt:alt, ok:!st, an:!st && g.vorwahl!==false, st:st}; });
+    return {g:g, t:t, kg:kg, r:r, er:er, alt:alt, tkE:tkE, nz:nz, ok:!st, an:!st && g.vorwahl!==false, st:st}; });
+  // Build 1426: Nachgagen ohne Termin, Feld "nachgagen": [{id, datum, jahr, gruppe, name, netto, ausgezahlt, beleg, quelle, vorwahl}]
+  var hatNg={}, hatBel={}; (db.nachgage1426||[]).forEach(function(x){ if(x) hatNg[x.id]=String(x.gruppe||''); });
+  ((typeof dbv2!=='undefined'&&dbv2&&dbv2.abrechnungen)||[]).forEach(function(a){ if(a&&a.beleg_nr) hatBel[_belegNr1426(a.beleg_nr)]=1; });
+  window._dl1370.ng=(Array.isArray(j.nachgagen)?j.nachgagen:[]).filter(function(g){ return g && g.id && /^\d{4}$/.test(String(g.jahr)) && parseFloat(g.netto); }).map(function(g){
+    var st=(hatNg[g.id]!=null && hatNg[g.id]===String(g.gruppe||'sonst'))?'schon übernommen':   // Build 1427: andere Gruppe in der Datei = Berichtigung
+      (g.gruppe==='gvl'&&hatBel[_belegNr1426(g.beleg)])?'steht schon als Beleg in der App':'';
+    return {g:g, ok:!st, an:!st && g.vorwahl!==false, st:st}; });
   // Titel vereinheitlichen (Datei-Feld titel_offiziell: alter Titel -> geprueft offizieller Titel)
   var TO=j.titel_offiziell||{}; window._dl1370.tit=[]; window._dl1370.titAn=true;
   Object.keys(TO).forEach(function(alt){ var neu=String(TO[alt]||'').trim(), a=String(alt).trim().toLowerCase(); if(!neu || a===neu.toLowerCase()) return;
@@ -18818,14 +18913,16 @@ function dl1368Zeigen(){
   var n=L.filter(function(x){ return x.an; }).length;
   var nE=(window._dl1370&&window._dl1370.an)?window._dl1370.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length+((window._dl1370.lauf||[]).length)+Object.keys(window._dl1370.tde||{}).length+((window._dl1370.nf||[]).length)+((window._dl1370.filme||[]).length)+((window._dl1370.lf||[]).length)+((window._dl1370.g22||[]).length):0;
   var gg=(window._dl1370&&window._dl1370.gg)||[], nGG=gg.filter(function(x){ return x.an; }).length, sGG=gg.reduce(function(a,x){ return a+(x.an?parseFloat(x.g.betrag)||0:0); },0), nurG=gg.length && !L.length; nE+=nGG;   // Build 1424
+  var ng=(window._dl1370&&window._dl1370.ng)||[], nNG=ng.filter(function(x){ return x.an; }).length, sNG=ng.reduce(function(a,x){ return a+(x.an?parseFloat(x.g.netto)||0:0); },0); nE+=nNG; if(ng.length && !L.length) nurG=true;   // Build 1426
   if(window._dl1370){ if(window._dl1370.titAn) nE+=(window._dl1370.tit||[]).length; if(window._dl1370.ersetzAn) nE+=(window._dl1370.abw||[]).length; }   // Build 1380
   var rang=function(x){ return x.abweichung?0 : (x.waehlbar&&!x.an)?1 : x.an?2 : 3; };
   var sort=L.slice().sort(function(a,b){ return rang(a)-rang(b) || String(a.e.datum||'').localeCompare(String(b.e.datum||'')); });
   var h='<div style="padding:14px 16px 10px;border-bottom:1px solid var(--hair)">'
     +'<div style="font-size:17px;font-weight:700;color:var(--ink)">'+(nurG?'Gagen aus Abrechnungen':'Dispo-Referenz')+'</div>'
-    +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+(nurG?nGG+' von '+gg.length+' Terminen · '+fmtEur(sGG):L.length+' Dispos · '+n+' zum Übernehmen'+(nGG?' · '+nGG+' Gagen':''))+'</div>'
-    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">'+(nurG?(function(){ var er=gg.filter(function(x){ return x.an&&x.er; }), d=er.reduce(function(a,x){ return a+(parseFloat(x.g.betrag)||0)-(x.alt||0); },0);   // Build 1425
-        return er.length ? er.length+' geschätzte Gagen werden durch die abgerechneten Beträge ersetzt ('+(d<0?'\u2212':'+')+fmtEur(Math.abs(d))+'). Was du selbst eingetragen hast, bleibt. Takes ändern sich nicht. Rückgängig über den Verlauf.' : 'Nur Termine ohne Gage werden gefüllt. Rückgängig über den Verlauf.'; })():'Nur leere Felder werden gefüllt, Schätzungen durch Abrechnungen ersetzt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.')+'</div>'
+    +'<div style="font-size:12px;color:var(--ink3);margin-top:3px">'+(nurG?nGG+' von '+gg.length+' Terminen · '+fmtEur(sGG)+(ng.length?'<br>'+nNG+' von '+ng.length+' Nachgagen und Einnahmen ohne Termin · '+fmtEur(sNG):''):L.length+' Dispos · '+n+' zum Übernehmen'+(nGG?' · '+nGG+' Gagen':''))+'</div>'
+    +'<div style="font-size:11px;color:var(--ink4);margin-top:4px">'+(nurG?(function(){ var tkN=gg.filter(function(x){ return x.an&&x.tkE; }).length, sN=gg.filter(function(x){ return x.an&&x.er&&x.g.schaetzung; }).length, er=gg.filter(function(x){ return x.an&&x.er; }), d=er.reduce(function(a,x){ return a+(parseFloat(x.g.betrag)||0)-(x.alt||0); },0);   // Build 1425
+        var tkT=tkN?(tkN===1?'Bei einem Termin werden':'Bei '+tkN+' Terminen werden')+' auch die Takes berichtigt.':'Takes ändern sich nicht.', sT=sN?' '+sN+' davon '+(sN===1?'bleibt':'bleiben')+' Schätzung, nur der Tarif wechselt.':'';   // Build 1428
+        return er.length||tkN ? er.length+' geschätzte Gagen werden durch die abgerechneten Beträge ersetzt ('+(d<0?'\u2212':'+')+fmtEur(Math.abs(d))+'). '+sT.trim()+(sT?' ':'')+'Was du selbst eingetragen hast, bleibt. '+tkT+' Rückgängig über den Verlauf.' : 'Nur Termine ohne Gage werden gefüllt. Rückgängig über den Verlauf.'; })():'Nur leere Felder werden gefüllt, Schätzungen durch Abrechnungen ersetzt. Der Titel wird zum Produktionstitel. Rückgängig über den Verlauf.')+'</div>'
     +(function(){ var E=window._dl1370; var nl=(E&&E.lauf)?E.lauf.length:0, nlf=(E&&E.lf)?E.lf.length:0, n22=(E&&E.g22)?E.g22.length:0; if(!E||(!E.liste.length&&!nl&&!nlf&&!n22)) return ''; var m=E.liste.filter(function(z){ return z.x.an || (z.x.t && z.x.t._dispoRef1368); }).length;
         return '<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-size:12px;color:var(--ink2)"><input type="checkbox" '+(E.an?'checked':'')+' onchange="window._dl1370.an=this.checked;dl1368Zeigen()" style="width:18px;height:18px"> '+[m?'Sender und geschätzte Dispo-Gage für '+m+' Termine':'', nl?'Laufzeit für '+nl+' Produktionen':'', nlf?'Minuten für '+nlf+' Folgen':'', n22?n22+' geprüfte GVL-Angaben (Sendetermine, Folgen deiner Rolle)':''].filter(Boolean).join(', ')+' eintragen</label>'; })()
     +(function(){ var E=window._dl1370; if(!E) return ''; var h2='';   // Build 1380
@@ -18856,14 +18953,27 @@ function dl1368Zeigen(){
   gg.forEach(function(x,i){ var g=x.g; h+='<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--hair)">'   // Build 1424
     +(x.ok?'<input type="checkbox" '+(x.an?'checked':'')+' onchange="window._dl1370.gg['+i+'].an=this.checked;dl1368Neu1424()" style="width:20px;height:20px;margin-top:2px;flex:none">':'<div style="width:20px;flex:none"></div>')
     +'<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;color:var(--ink)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+String(g.datum||'').split('-').reverse().join('.')+' · '+esc(g.titel||'')+'</span><span style="white-space:nowrap">'+fmtEur(parseFloat(g.betrag)||0)+'</span></div>'
-    +'<div style="font-size:12px;color:var(--ink2);margin-top:2px">'+(x.r>0?fmtEur(x.kg)+' + '+g.takes+' Takes × '+fmtEur(x.r):(parseFloat(g.betrag)===0?'an einem anderen Tag mit abgerechnet':'Festbetrag laut Abrechnung')+(parseInt(g.takes)>0?', '+g.takes+(parseInt(g.takes)===1?' Take':' Takes')+' im Termin':''))
-      +(x.er?(Math.abs(x.alt-(parseFloat(g.betrag)||0))<0.01?' · Schätzung stimmt':' · statt geschätzt '+fmtEur(x.alt)):'')+'</div>'
+    +'<div style="font-size:12px;color:var(--ink2);margin-top:2px">'+(x.r>0?fmtEur(x.kg)+' + '+g.takes+' Takes × '+fmtEur(x.r):(parseFloat(g.betrag)===0?'an einem anderen Tag mit abgerechnet':g.schaetzung?'Paket 1 bis 10':'Festbetrag laut Abrechnung')+(parseInt(g.takes)>0?', '+g.takes+(parseInt(g.takes)===1?' Take':' Takes')+' im Termin':''))
+      +(x.er?(Math.abs(x.alt-(parseFloat(g.betrag)||0))<0.01?' · Schätzung stimmt':' · statt geschätzt '+fmtEur(x.alt)):'')+(x.tkE?' · Takes '+g.takes_ersetzt+' → '+g.takes:'')+(x.ok&&g.schaetzung?' · bleibt Schätzung':'')+'</div>'
     +'<div style="font-size:11px;color:'+(x.ok?'var(--ink3)':'var(--warm)')+';margin-top:2px">'+esc(x.st||g.quelle||'')+'</div></div></div>'; });
+  h+=_ngZeilen1426(ng);
   h+='</div><div style="display:flex;gap:10px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--hair)">'
     +'<div onclick="dl1368Schliessen()" style="flex:1;text-align:center;padding:13px;border:1px solid var(--hair);border-radius:12px;font-weight:600;color:var(--ink);cursor:pointer">Schließen</div>'
-    +'<div onclick="dl1368Uebernehmen()" style="flex:2;text-align:center;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;'+((n||nE)?'background:var(--accent);color:#fff':'background:var(--hair);color:var(--ink4);pointer-events:none')+'">'+(n?n+' übernehmen':nurG?nGG+(nGG===1?' Gage':' Gagen')+' eintragen':nE?nE+' ergänzen':'0 übernehmen')+'</div></div>';
+    +'<div onclick="dl1368Uebernehmen()" style="flex:2;text-align:center;padding:13px;border-radius:12px;font-weight:700;cursor:pointer;'+((n||nE)?'background:var(--accent);color:#fff':'background:var(--hair);color:var(--ink4);pointer-events:none')+'">'+(n?n+' übernehmen':nurG?(nGG+nNG)+(ng.length?(nGG+nNG===1?' Eintrag':' Einträge')+' übernehmen':(nGG===1?' Gage':' Gagen')+' eintragen'):nE?nE+' ergänzen':'0 übernehmen')+'</div></div>';
   el.innerHTML=h;
   el.style.display='flex';
+}
+// Build 1426: Zeilen der Nachgagen in der Vorschau
+function _ngZeilen1426(ng){
+  if(!ng.length) return '';
+  var GR={gvl:'GVL', stream:'Streaming', werbung:'Werbung', sonst:'Sonstige', gage:'Gage ohne Termin'};
+  return '<div style="font-size:12px;font-weight:800;color:var(--ink);padding:18px 4px 4px">NACHGAGEN UND EINNAHMEN OHNE TERMIN</div>'
+    +ng.map(function(x,i){ var g=x.g, az=parseFloat(g.ausgezahlt)||0;
+      return '<div style="display:flex;gap:10px;align-items:flex-start;padding:10px 4px;border-bottom:1px solid var(--hair)">'
+        +(x.ok?'<input type="checkbox" '+(x.an?'checked':'')+' onchange="window._dl1370.ng['+i+'].an=this.checked;dl1368Neu1424()" style="width:20px;height:20px;margin-top:2px;flex:none">':'<div style="width:20px;flex:none"></div>')
+        +'<div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:600;color:var(--ink)"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+String(g.datum||'').split('-').reverse().join('.')+' · '+esc(g.name||'')+'</span><span style="white-space:nowrap">'+fmtEur(parseFloat(g.netto)||0)+'</span></div>'
+        +'<div style="font-size:12px;color:var(--ink2);margin-top:2px">'+(GR[g.gruppe]||'Sonstige')+' · netto'+(az?', ausgezahlt '+fmtEur(az):'')+'</div>'
+        +'<div style="font-size:11px;color:'+(x.ok?'var(--ink3)':'var(--warm)')+';margin-top:2px">'+esc(x.st||g.quelle||'')+'</div></div></div>'; }).join('');
 }
 // Build 1424: Liste nach dem Antippen eines Hakens neu zeichnen, ohne nach oben zu springen
 function dl1368Neu1424(){ var q=function(){ var e=document.getElementById('dl1368-sheet'); return e&&e.children[1]; }, a=q(), y=a?a.scrollTop:0; dl1368Zeigen(); a=q(); if(a) a.scrollTop=y; }
@@ -18873,7 +18983,7 @@ function dl1368Uebernehmen(){
   var E=(window._dl1370&&window._dl1370.an)?window._dl1370.liste:[];
   var EL=(window._dl1370&&window._dl1370.an)?(window._dl1370.lauf||[]):[];
   var D=window._dl1370||{}, TIT=D.titAn?(D.tit||[]):[], ABW=D.ersetzAn?(D.abw||[]):[], TDE=D.an?(D.tde||{}):{};   // Build 1380
-  if(!L.length && !E.length && !EL.length && !TIT.length && !ABW.length && !Object.keys(TDE).length && !((D.nf||[]).length) && !((D.filme||[]).length) && !((D.lf||[]).length) && !((D.lq||[]).length) && !((D.g22||[]).length) && !((D.gg||[]).some(function(x){ return x.an; }))) return;
+  if(!L.length && !E.length && !EL.length && !TIT.length && !ABW.length && !Object.keys(TDE).length && !((D.nf||[]).length) && !((D.filme||[]).length) && !((D.lf||[]).length) && !((D.lq||[]).length) && !((D.g22||[]).length) && !((D.gg||[]).some(function(x){ return x.an; })) && !((D.ng||[]).some(function(x){ return x.an; }))) return;
   pushSnapshotVorAktion();
   // Build 1379: Dispos ohne Kalendertermin bekommen einen Termin (nur Vergangenheit, App-eigen, ohne calEventId)
   var nNeu=0;
@@ -18917,9 +19027,16 @@ function dl1368Uebernehmen(){
   var nG24=0;   // Build 1424
   (D.gg||[]).forEach(function(x){ var t=x.t; if(!x.an || !t) return;
     var er=x.er && _gageErsetzbar1425(t, x.g.ersetzt), vor=null;   // Build 1425: Schaetzung durch Abrechnung ersetzen
-    if(!er && (parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0)) return;
+    var nz=x.nz && !er && t._gageBeleg1424 && (parseInt(t.takes)||0)===parseInt(x.g.takes_ersetzt);   // Build 1428
+    if(!er && !nz && (parseFloat(t.rate)>0 || parseFloat(t.kommgage)>0)) return;
+    if(x.tkE && (parseInt(t.takes)||0)===parseInt(x.g.takes_ersetzt)){ t.takes=String(parseInt(x.g.takes)); if((t.gvl_takes_detail||[]).length===1) t.gvl_takes_detail=[{folge:t.gvl_takes_detail[0].folge, takes:parseInt(x.g.takes)}]; }
+    if(nz){ vor=t._gageBeleg1424.vorher||null; delete t.kommgage; delete t.rate; }
+    if(er && x.g.schaetzung){ var sa=t._gageSchaetzung1370||{}; t.kommgage=x.kg; if(x.r>0) t.rate=x.r; else delete t.rate; t._gageSchaetzung1370={art:sa.art, tarif:String(x.g.schaetzung), am:today()}; nG24++; return; }
     if(er){ vor={kommgage:t.kommgage, rate:t.rate}; delete t._gageSchaetzung1370; delete t.kommgage; delete t.rate; }
     if(x.kg>0) t.kommgage=x.kg; if(x.r>0) t.rate=x.r; t._gageBeleg1424={betrag:parseFloat(x.g.betrag)||0, quelle:String(x.g.quelle||'').slice(0,120), am:today()}; if(vor) t._gageBeleg1424.vorher=vor; nG24++; });
+  var nN26=0, da26={}; (db.nachgage1426||[]).forEach(function(x){ if(x) da26[x.id]=1; });   // Build 1426
+  (D.ng||[]).forEach(function(x){ var g=x.g; if(!x.an) return; if(da26[g.id]) db.nachgage1426=db.nachgage1426.filter(function(z){ return z.id!==g.id; }); da26[g.id]=1;
+    (db.nachgage1426=db.nachgage1426||[]).push({id:String(g.id).slice(0,60), datum:String(g.datum||''), jahr:String(g.jahr), gruppe:String(g.gruppe||'sonst'), name:String(g.name||'').slice(0,120), netto:parseFloat(g.netto)||0, ausgezahlt:parseFloat(g.ausgezahlt)||null, beleg:String(g.beleg||'').slice(0,60), quelle:String(g.quelle||'').slice(0,160), am:today()}); nN26++; });
   var nL=0;
   // Build 1380: Titel vereinheitlichen zuerst, damit Laufzeit und deutscher Titel unter dem neuen Schluessel landen
   var nT=0, g9=_g1369(); if(!g9.alias) g9.alias={}; if(!g9.laufQ) g9.laufQ={}; if(!g9.titelDe) g9.titelDe={}; if(!g9.titelDeQ) g9.titelDeQ={};
@@ -18940,8 +19057,8 @@ function dl1368Uebernehmen(){
   _lfPend.forEach(function(x){ var tl=x[0].split('|'), k2=umz(tl[0]), fk=k2+'|'+tl[1]+'|'+tl[2];
     if(_laufFolgeSetzen1385(g9, fk, x[1], 'import', g9.lauf[k2]||0, x[2])) nL++; });
   save(db);
-  logAction('dispo_referenz', (nNeu?nNeu+' neue Termine, ':'')+(nT?nT+' Titel vereinheitlicht, ':'')+(nL?nL+' Laufzeiten/Titel, ':'')+'Dispo-Referenz: '+n+' Termin'+(n===1?'':'e')+' ergänzt'+(nTitel?', '+nTitel+' Titel':'')+(nS?', '+nS+' Sender':'')+(nG?', '+nG+' Gagen geschätzt':'')+(nG24?', '+nG24+' Gagen aus Abrechnungen':''), {anzahl:n+nG24});
-  if(nG24 && !n && !nNeu && !nL && !nT) showToast('✓ '+nG24+' Gagen eingetragen'); else showToast('✓ '+(n||nNeu?n+' Termine'+(nS||nG?', '+nS+' Sender, '+nG+' Gagen':'')+' ergänzt':(nL+' Werte ergänzt'))+(nT?', '+nT+' Titel vereinheitlicht':''));
+  logAction('dispo_referenz', (nNeu?nNeu+' neue Termine, ':'')+(nT?nT+' Titel vereinheitlicht, ':'')+(nL?nL+' Laufzeiten/Titel, ':'')+'Dispo-Referenz: '+n+' Termin'+(n===1?'':'e')+' ergänzt'+(nTitel?', '+nTitel+' Titel':'')+(nS?', '+nS+' Sender':'')+(nG?', '+nG+' Gagen geschätzt':'')+(nG24?', '+nG24+' Gagen aus Abrechnungen':'')+(nN26?', '+nN26+' Nachgagen':''), {anzahl:n+nG24+nN26});
+  if((nG24||nN26) && !n && !nNeu && !nL && !nT) showToast('✓ '+[nG24?nG24+' Gagen':'', nN26?nN26+' Nachgagen':''].filter(Boolean).join(' und ')+' eingetragen'); else showToast('✓ '+(n||nNeu?n+' Termine'+(nS||nG?', '+nS+' Sender, '+nG+' Gagen':'')+' ergänzt':(nL+' Werte ergänzt'))+(nT?', '+nT+' Titel vereinheitlicht':''));
   window._dl1368=null;
   dl1368Schliessen();
   try{ if(typeof rDokumente==='function') rDokumente(); }catch(x){}
@@ -18952,6 +19069,7 @@ function rDokumente(){
   var el = document.getElementById('dokumente-list');
   if(!el) return;
   if(!db.dokumente) db.dokumente = [];
+  if(!_selbstLaeuft1320 && !_selbstLeseStand1322) _korrekturNachziehen1427();   // Build 1427
 
   // Build 742: Stubs (aufgeräumte Abrechn-Docs ohne Vorschau) ausblenden.
   // Sie leben weiter im Datenmodell, damit dbv2-Verknüpfung erhalten bleibt,
@@ -19207,31 +19325,64 @@ function _korrekturZuordnen1334(docs){
   var zahl=function(x){ var v=parseFloat(x); return isNaN(v)?null:v; };
   var studioPasst=function(a,b){ a=String(a||'').toLowerCase(); b=String(b||'').toLowerCase(); if(!a||!b) return false;
     var wa=a.split(/[^a-z0-9äöü]+/)[0], wb=b.split(/[^a-z0-9äöü]+/)[0]; return a.indexOf(wb)>=0 || b.indexOf(wa)>=0; };
-  var storni=docs.filter(function(x){ var b=zahl(x.brutto); return b!=null && b<0 && !x.terminId && x.datum && !(x.sessions&&x.sessions.length); });
+  // Build 1427 (Tim 25.12.2026): (a) Die Terminsuche laeuft vorher und hat dem Storno oft schon einen Termin eingetragen, solche Stornos
+  // wurden uebersprungen. Der centgenaue Beweis gilt jetzt auch dann und geht der Suche vor. (b) Belege mit mehreren Produktionen: jede Zeile
+  // des Stornos muss einzeln belegt sein, die Neufassung uebernimmt die Termine, weitere Produktionen darin sucht die normale Terminsuche.
+  // (c) Laeuft nach jeder Buchung erneut (_korrekturNachziehen1427), weil die Ursprungsgutschrift oft im selben PDF liegt und erst danach gebucht ist.
+  // Die Regeln selbst sind unveraendert: gleiches Datum, Studio und Titel, Betrag auf den Cent, genau ein Kandidat.
+  var teile=function(x){ return (x.sessions&&x.sessions.length) ? x.sessions : [x]; }, geld=function(p,x){ return zahl(p===x ? x.brutto : p.brutto_termin); };
+  var folge=function(x){ var m=/^(\d+)\/(\d{8})$/.exec(String(x.gutschrift_nr||'')); return m ? {s:m[1], n:parseInt(m[2],10)} : null; };
+  var n1427=0;
+  var storni=docs.filter(function(x){ var b=zahl(x.brutto); return b!=null && b<0 && !x.bestaetigt && !x._korrektur1334 && !x._terminVonHand1427 && !x._keinTermin && teile(x).every(function(p){ return p.datum && geld(p,x)<0; }); });
   storni.forEach(function(st){
-    var kand=(db.termine||[]).filter(function(t){
-      if(t.datum!==st.datum) return false;
-      if(!studioPasst(st.studio, t.studio)) return false;
-      if(!_titelAehnlich(st.titel||'', t.titel||'')) return false;
-      var gb=zahl(t.brutto_termin);
-      return gb!=null && Math.abs(gb + zahl(st.brutto)) < 0.005;
+    var belegt=[], ok=teile(st).every(function(p){
+      var kand=(db.termine||[]).filter(function(t){
+        if(t.datum!==p.datum || belegt.indexOf(t.id)>=0) return false;
+        if(!studioPasst(st.studio, t.studio) && !_studioGleicheFirma1405(st.studio, t.studio) && !(t.gutschrift_nr && folge(st) && String(t.gutschrift_nr).split('/')[0]===folge(st).s)) return false;
+        if(!_titelAehnlich(p.titel||'', t.titel||'')) return false;
+        var gb=zahl(t.brutto_termin);
+        return gb!=null && Math.abs(gb + geld(p,st)) < 0.005;
+      });
+      if(kand.length!==1) return false;
+      belegt.push(kand[0].id); return true;
     });
-    if(kand.length!==1) return;
-    st.terminId=kand[0].id;
-    st._korrektur1334={art:'storno', termin:kand[0].id, betrag:zahl(st.brutto)};
-    st._leseHinweise=(st._leseHinweise||[]).concat(['Storno: hebt die gebuchten '+fmtEur(-zahl(st.brutto))+' am '+fd(st.datum)+' auf']);
+    if(!ok) return;
+    teile(st).forEach(function(p,i){ p.terminId=belegt[i]; });
+    st.terminId=belegt[0]; n1427++;
+    st._korrektur1334={art:'storno', termin:belegt[0], termine:belegt, betrag:zahl(st.brutto)};
+    st._leseHinweise=(st._leseHinweise||[]).concat(['Storno: hebt die gebuchten '+fmtEur(-zahl(st.brutto))+' am '+fd(teile(st)[0].datum)+' auf']);
   });
   docs.forEach(function(nf){
     var b=zahl(nf.brutto);
-    if(b==null || b<=0 || nf.terminId || !nf.datum || (nf.sessions&&nf.sessions.length)) return;
-    var st=docs.filter(function(x){ return x._korrektur1334 && x._korrektur1334.art==='storno' && x.datum===nf.datum
-      && _titelAehnlich(x.titel||'', nf.titel||''); });
+    if(b==null || b<=0 || nf.bestaetigt || nf._korrektur1334 || nf._terminVonHand1427 || nf._keinTermin) return;
+    var st=docs.filter(function(x){ if(!x._korrektur1334 || x._korrektur1334.art!=='storno') return false;
+      var fs=folge(x), fn=folge(nf); if(fs && fn && (fs.s!==fn.s || fn.n<=fs.n)) return false;   // die Neufassung kommt nach dem Storno, das Original davor
+      if(docs.some(function(y){ return y!==nf && y._korrektur1334 && y._korrektur1334.art==='neu' && y._korrektur1334.storno===(x.gutschrift_nr||null); })) return false;
+      return teile(x).every(function(q){ return teile(nf).some(function(p){ return p.datum===q.datum && _titelAehnlich(q.titel||'', p.titel||''); }); }); });
     if(st.length!==1) return;
-    nf.terminId=st[0].terminId;
-    nf._korrektur1334={art:'neu', termin:st[0].terminId, storno:st[0].gutschrift_nr||null};
+    var SK=st[0]._korrektur1334, ids=SK.termine||[SK.termin], frei=ids.slice(), da=[];
+    teile(st[0]).forEach(function(q,i){ var p=teile(nf).find(function(p){ return da.indexOf(p)<0 && p.datum===q.datum && _titelAehnlich(q.titel||'', p.titel||''); }); if(p){ p.terminId=ids[i]; da.push(p); } });
+    teile(nf).forEach(function(p){ if(da.indexOf(p)>=0 || p===nf) return;
+      if(p.terminId && frei.indexOf(p.terminId)<0) return;
+      var tm=dokFindTermin(p.datum, nf.studio, p.titel, null, null, frei, true, p); p.terminId=tm?tm.id:null; });
+    nf.terminId=ids[0]; n1427++;
+    nf._korrektur1334={art:'neu', termin:ids[0], termine:ids, storno:st[0].gutschrift_nr||null};
     nf._leseHinweise=(nf._leseHinweise||[]).concat(['Neufassung zu Storno '+(st[0].gutschrift_nr||'')+', Differenz '+fmtEur(b+zahl(st[0].brutto))]);
   });
+  return n1427;
 }
+// Build 1427: offene Stornos erneut pruefen, je Studio und Monat (auch wenn Storno und Neufassung in zwei PDFs kamen). Aufruf nach jeder Buchung und beim Zeichnen der Belegliste.
+function _korrekturNachziehen1427(){
+  try{
+    var off=(db.dokumente||[]).filter(function(x){ return x && !x.bestaetigt && (x.typ==='abrechn'||x.typ==='monats_abrechn') && x.brutto!=null && x.brutto!==''; });
+    if(!off.some(function(x){ return parseFloat(x.brutto)<0; })) return 0;
+    var G={}, n=0; off.forEach(function(x){ var m=/^(\d+\/\d{6})/.exec(String(x.gutschrift_nr||'')), k=m?m[1]:(x._splitFromPdf||x._splitGroup||x.id); (G[k]=G[k]||[]).push(x); });
+    Object.keys(G).forEach(function(k){ if(G[k].some(function(x){ return parseFloat(x.brutto)<0; })) n+=_korrekturZuordnen1334(G[k])||0; });
+    if(n) save(db);
+    return n;
+  }catch(e){ console.warn('[1427]', e); return 0; }
+}
+function _korrHat1427(k, tid){ return !!k && (k.termin===tid || (k.termine||[]).indexOf(tid)>=0); }
 
 function _titelAehnlich(a, b){
   try{
@@ -25735,7 +25886,7 @@ function dokTerminWahl1401(dokId, terminId){
   var d=(db.dokumente||[]).find(function(x){return x.id===dokId;}), t=(db.termine||[]).find(function(x){return x.id===terminId;});
   if(!d || !t || d.bestaetigt) return;
   try{ _applyEditedFields(d); }catch(e){}
-  d.terminId = t.id; d._keinTermin = false;
+  d.terminId = t.id; d._keinTermin = false; d._terminVonHand1427=true;
   save(db);
   if(window._rerenderDetail) window._rerenderDetail(); else dokOpenDetail(d.id);
   showToast('✓ Termin gewählt');
@@ -25977,7 +26128,7 @@ function dokSessionLinkSheetPick(terminId){
   var d=(db.dokumente||[]).find(function(x){return x.id===_pendingDokLink;});
   if(!d||!d.sessions||!d.sessions[_pendingSessionIdx]) return;
   var s=d.sessions[_pendingSessionIdx];
-  s.terminId = terminId;
+  s.terminId = terminId; d._terminVonHand1427=true;
   s._manuallyAssigned = true;
   save(db);
   logAction('session_link', 'Session manuell zugeordnet · '+(d.beschr||d.dateiname||''),
@@ -26363,10 +26514,10 @@ function dokBestaetigenMonat(dokId){
       else if(s.paket_1_10){ if(s.takes_gesamt && !_t.takes) _t.takes = parseInt(s.takes_gesamt)||0; }
       else if(s.takes && !_t.takes) _t.takes = parseInt(s.takes)||0;
       if(s.rolle && !_t.rolle) _t.rolle = s.rolle;
-      if(s.titel && (!_t.titel||_t.titel===_t.studio)) _t.titel = s.titel;
+      if(s.titel && (!_t.titel||_t.titel===_t.studio)) _t.titel = _titelSauber1427(s.titel).titel;   // Build 1427: ohne Zusaetze
       // Build 1265: rate/kommgage kommen aus der Dispo und werden hier nicht ueberschrieben
       // (Regel "kommgage NUR aus Dispo"). Nur ein leerer Termin wird befuellt, wie im Einzelpfad.
-      if(s.paket_1_10 ? s.rate_tarif : s.take_gage){ if(!_t.rate) _t.rate = parseFloat(s.paket_1_10 ? s.rate_tarif : s.take_gage)||0; }   // Build 1268
+      if((s.paket_1_10 ? s.rate_tarif : s.take_gage) && !(s.paket_1_10 && parseFloat(_t.kommgage)>0 && Math.abs(parseFloat(_t.kommgage)-(parseFloat(s.grundgage)||0))<0.01)){ if(!_t.rate) _t.rate = parseFloat(s.paket_1_10 ? s.rate_tarif : s.take_gage)||0; }   // Build 1268
       if(s.grundgage && !_t.kommgage) _t.kommgage = s.paket_1_10 ? (parseFloat(s.kommgage_tarif)||0) : (parseFloat(s.grundgage)||0);   // Build 1267: Tarif statt Paketbetrag
       // Build 1287: Korrektur -> der Termin traegt den neu abgerechneten Gesamtstand (wie bei getrennten Storno-
       // und Neu-Gutschriften: TNT Spy x Family, RC Bad Apples), nicht die Nachzahlung. Fehlt der Gesamtstand: unveraendert.
@@ -26462,8 +26613,8 @@ function dokBestaetigenMonat(dokId){
       else if(s.paket_1_10){ if(s.takes_gesamt && !t.takes) t.takes=s.takes_gesamt; }   // Build 1267
       else if(s.takes && !t.takes) t.takes=s.takes;
       if(s.rolle && !t.rolle) t.rolle=s.rolle;
-      if(s.titel && (!t.titel||t.titel===t.studio)) t.titel=s.titel;
-      if((s.paket_1_10 ? s.rate_tarif : s.take_gage) && !t.rate) t.rate = s.paket_1_10 ? s.rate_tarif : s.take_gage;   // Build 1268
+      if(s.titel && (!t.titel||t.titel===t.studio)) t.titel = _titelSauber1427(s.titel).titel;   // Build 1427: ohne Zusaetze
+      if((s.paket_1_10 ? s.rate_tarif : s.take_gage) && !t.rate && !(s.paket_1_10 && parseFloat(t.kommgage)>0 && Math.abs(parseFloat(t.kommgage)-(parseFloat(s.grundgage)||0))<0.01)) t.rate = s.paket_1_10 ? s.rate_tarif : s.take_gage;   // Build 1268
       if(s.grundgage && !t.kommgage) t.kommgage = s.paket_1_10 ? s.kommgage_tarif : s.grundgage;   // Build 1267
       if(s.korrektur){ /* Build 1287: unten nach dem Takes-Abgleich */ }
       else if(s.brutto_termin) t.brutto_termin=parseFloat(s.brutto_termin)||0;
@@ -26525,6 +26676,7 @@ function dokBestaetigenMonat(dokId){
       } else {
         t.takes_differenz = 0;
       }
+      if(!s.korrektur) _paketTermin1427(t, _ggMitSonstige1312(sGG, s.sonstige, t.kommgage), sTakes, sRate, s.brutto_termin);   // Build 1427
       if(s.korrektur) _korrTermin1287(t, s);   // Build 1287: ueberschreibt die aus der Differenz gerechneten Werte
 
       // ── db.abrechnungen Eintrag anlegen (wie Einzel-abrechn) ───
@@ -27105,6 +27257,58 @@ function dokBestaetigenMitTermin(dokId, terminId){
 
 // Überträgt Felder aus Dokument in Termin — nur wenn Termin-Feld noch leer.
 // Gibt Array der geänderten Felder zurück: [{feld, alt, neu}]
+// ── Build 1427 (Tim 25.12.2026): Titel und Studio aus der Abrechnung ──────────────────
+// Rangfolge: von Hand (_manualFields) und nachgeschlagen (gvl_titel) bleiben immer, die Abrechnung ersetzt nur Kalender- und Dispotitel.
+// Testlauf 2023: 59 Titel wurden ersetzt, 45 davon durch schlechtere ("Monarch - Season 1 - 10 x 60 min."), weil Zusaetze mitkamen.
+// Jetzt: Zusaetze weg, Staffel ins Staffelfeld (nur wenn leer). Nennt der Kalender dieselbe Produktion, bleibt seine Schreibweise.
+function _tNorm1427(x){ return String(x||'').toLowerCase().replace(/&/g,' and ').replace(/[^a-z0-9äöüß]+/g,' ').trim(); }
+function _titelSauber1427(roh){
+  var tb=glTitelBereinigen(String(roh||'')), x=String(tb.titel||'').trim(), st=tb.staffel||'', vor;
+  do{ vor=x;
+    x=x.replace(/^["'„“”]+|["'„“”]+$/g,'').replace(/\s*\(\s*(EPS?\.?\s*)?\d+\s*[-–]\s*\d+\s*\)$/i,'').replace(/\s*\+?\s*\(\s*\d+\s*x\s*\d+\s*(['’′]|min\.?)?\s*\)$/i,'')
+       .replace(/\s+-?\s*\d+\s*x\s*\d+\s*(['’′]|min\.?)\s*$/i,'').replace(/\s*\(\s*\d+\s*(['’′]|min\.?)\s*\)$/i,'').replace(/\s+-\s+(HF|TR|Trailer|Feature|Day\s*&\s*Date)$/i,'').replace(/\s+Day\s*&\s*Date$/i,'');
+    var m=/\s*[-:,]?\s+(?:Season|Staffel|S)\s*(\d{1,2})(?:\s*(?:-\s.*|\(.*\)))?$/i.exec(x) || /\s+YR\s*(\d{1,2})$/i.exec(x) || /\s+-(\d{1,2})-$/.exec(x);
+    if(m && m.index>1){ st=st||String(parseInt(m[1],10)); x=x.slice(0,m.index); }
+    x=x.replace(/\s*[-:+,]\s*$/,'').trim();
+  }while(x && x!==vor);
+  return {titel:x||String(roh||'').trim(), staffel:st};
+}
+// Liefert {titel, staffel}; titel leer = Titel am Termin bleibt
+function _titelAusBeleg1427(t, roh, rolle){
+  var neu=_titelSauber1427(roh), akt=String(t.titel||'').trim(), out={titel:'', staffel:neu.staffel};
+  if(!neu.titel) return out;
+  var kern=_titelAnzeige1370(t).replace(/\s*\([^)]*\)\s*$/,'').trim(), k=_tNorm1427(kern), st=_tNorm1427(t.studio);
+  var ohneArt=function(x){ return x.replace(/^(the|der|die|das|a|an) /,''); }, n=_tNorm1427(neu.titel);
+  // Schreibweisen des Belegs, die dieselbe Produktion meinen: Jahr, Projektnummer, Staffelzahl oder Rollenname davor
+  var var_=[n], dazu=function(x){ x=String(x||'').trim(); if(x && var_.indexOf(x)<0) var_.push(x); }, zahl='';
+  var ro=[rolle, t.rolle].map(_tNorm1427).filter(function(x){ return x.length>2; });
+  for(var i=0;i<var_.length && i<40;i++){ var x=var_[i]; dazu(x.replace(/ (19|20)\d\d$/,'')); dazu(x.replace(/^\d{3,} /,'')); dazu(x.replace(/ \d{1,3}$/,'')); ro.forEach(function(r){ if(x.indexOf(r+' ')===0) dazu(x.slice(r.length+1)); }); }
+  var gleich=!!k && var_.some(function(x){ return ohneArt(x)===ohneArt(k); });
+  if(gleich && !out.staffel){ var z=/ (\d{1,2})$/.exec(n); if(z && !/ \d{1,2}$/.test(k)) { if(parseInt(z[1],10)>0 && parseInt(z[1],10)<41) out.staffel=String(parseInt(z[1],10)); } }
+  if(t._manualFields && t._manualFields.indexOf('titel')>=0){ if(!gleich) out.titel=neu.titel; return out; }   // von Hand: nur Vorschlag (mergeField)
+  if(t.gvl_titel && akt) return out;                                    // nachgeschlagen: bleibt
+  if(!k || k===st || (st && k.indexOf(st+' ')===0 && /\b(atelier|atl|regie|studio|\d+|\w*(str|strasse|straße|damm|platz))\b/.test(k.slice(st.length)))){ out.titel=neu.titel; return out; }   // nur Studio und Raum
+  if(!gleich && n.length<4) return out;                                 // Kuerzel wie "K1" ersetzt keinen ausgeschriebenen Titel
+  if(gleich || (kern.indexOf(':')>0 && var_.indexOf(_tNorm1427(kern.split(':')[0]))>=0)){
+    out.titel = (kern===kern.toLowerCase() && n===k) ? neu.titel : kern;   // Kalender klein getippt: Schreibweise des Belegs
+  } else out.titel=_gvlAlias1380(kern)||neu.titel;                      // Arbeitstitel mit geprueftem Serientitel (Hourglass): der gepruefte gewinnt
+  if(out.titel===akt) out.titel='';
+  return out;
+}
+// Studio: der Name am Termin bleibt. Ersetzt wird nur ein leeres Feld, eine Raum- oder Adressangabe ("EVA Fritzton Atelier Auguste")
+// oder die Kurzform, wenn die lange Form in dem Jahr schon benutzt wird ("Oxygen" zu "Oxygen Sound Studios", sonst zwei Zeilen in Mein Jahr).
+function _studioAusBeleg1427(t, neu){
+  var a=String(t.studio||'').trim(), b=String(neu||'').trim(), x=a.toLowerCase(), y=b.toLowerCase();
+  if(!b || x===y) return '';
+  var RAUM=/\b(atelier|atl|regie|\w*str(asse|aße|a)?)\b|\bstudio \d/i, j=String(t.datum||'').slice(0,4), Z={};
+  (db.termine||[]).forEach(function(z){ if(z && z!==t && z.studio && String(z.datum||'').slice(0,4)===j) Z[z.studio]=(Z[z.studio]||0)+1; });
+  // Name derselben Firma, der in dem Jahr am haeufigsten steht (CKS statt Christa Kistner Synchronproduktion)
+  var gut=Object.keys(Z).filter(function(q){ return !RAUM.test(q) && q.length>1 && (_studioGleicheFirma1405(q,b) || y.indexOf(q.toLowerCase())>=0); }).sort(function(p,q){ return Z[q]-Z[p]; })[0], ziel=(gut && Z[gut]>=2) ? gut : b;
+  if(!a) return ziel;
+  var kurz=y.indexOf(x)>=0;
+  if((kurz || _studioGleicheFirma1405(a,b)) && RAUM.test(a)) return ziel===a ? '' : ziel;
+  return kurz && (Z[b]||0)>=2 && Z[b]>=(Z[a]||0) ? b : '';
+}
 function dokMergeIntoTermin(d, termin){
   if(!d||!termin) return [];
   var changed=[];
@@ -27146,7 +27350,11 @@ function dokMergeIntoTermin(d, termin){
       termin._mergeSuggestions[tField] = {val: dVal, label: label};
     }
   }
-  mergeField('titel',       d.titel,       'Titel');
+  var _abr1427 = d.typ==='abrechn' || d.typ==='monats_abrechn', _st1427='';   // Build 1427
+  if(_abr1427){
+    var _ti1427=_titelAusBeleg1427(termin, d.titel, d.rolle); _st1427=_ti1427.staffel;
+    if(_ti1427.titel){ if(manual.indexOf('titel')<0 && termin.titel && termin._titelKalender1371==null) termin._titelKalender1371=termin.titel; mergeField('titel', _ti1427.titel, 'Titel'); }
+  } else if(!(termin.gvl_titel && termin.titel)) mergeField('titel',       d.titel,       'Titel');   // Build 1427: auch die Dispo ersetzt keinen nachgeschlagenen Titel
   // Build 1247: Regie wieder wie Titel (Tims Wunsch): Dispo uebernimmt, der Termin
   // zeigt "Dokument hat Felder eingetragen — bitte pruefen" mit Uebernehmen/Verwerfen.
   // Von Hand gesetzte Regie bleibt und erscheint nur als Vorschlag (_manualFields).
@@ -27171,7 +27379,8 @@ function dokMergeIntoTermin(d, termin){
   }
   // Studio: nur überschreiben wenn Dispo-Studio spezifischer ist
   // (Dispo kennt oft "RC Production" wo iCal nur "RC" hat)
-  if(d.studio){
+  if(d.studio && _abr1427){ var _su1427=_studioAusBeleg1427(termin, d.studio); if(_su1427) overwrite('studio', _su1427, 'Studio'); }   // Build 1427
+  else if(d.studio){
     var curStudio = (termin.studio||'').toLowerCase().trim();
     var newStudio = d.studio.toLowerCase().trim();
     // Überschreiben wenn: leer, oder neues Studio enthält mehr Info als altes
@@ -27180,7 +27389,8 @@ function dokMergeIntoTermin(d, termin){
     }
   }
   fill('episode',   d.episode,   'Episode');
-  overwrite('gvl_staffel', d.gvl_staffel||d.gvl_staffel_header, 'GVL Staffel');
+  if(_abr1427) fill('gvl_staffel', d.gvl_staffel||d.gvl_staffel_header||_st1427, 'GVL Staffel');   // Build 1427: Abrechnung fuellt nur, Dispo und Hand gehen vor
+  else overwrite('gvl_staffel', d.gvl_staffel||d.gvl_staffel_header, 'GVL Staffel');
   overwrite('gvl_folge',   d.gvl_folge||d.gvl_episode_header,   'GVL Folge');
   overwrite('gvl_takes',   d.gvl_takes, 'GVL Takes');
   if(d.gvl_takes_detail && d.gvl_takes_detail.length){
@@ -27268,6 +27478,7 @@ function dokMergeIntoTermin(d, termin){
       if(takes || _t10Is1to10) termin.takes_abgerechnet = _t10Eff1167;
       if(takeGage) termin.rate_abgerechnet = takeGage;
       if(grundgage) termin.kommgage_abgerechnet = grundgage;
+      _paketTermin1427(termin, grundgage, takes, takeGage, brutto);   // Build 1427
       if(d.kuerzel && !termin.sender){
         var sn=erkenneSender(d.kuerzel);
         if(sn){termin.sender=sn;termin.sender_kuerzel=d.kuerzel;}
@@ -27462,6 +27673,7 @@ function dokMergeIntoTermin(d, termin){
         if(dispKomm > 0 && grundgage && !kommGageExakt) overwrite('kommgage', dispKomm, 'Komm.-Gage');
         termin.kommgage_differenz = 0;
       }
+      _paketTermin1427(termin, grundgage, takes, takeGage, brutto);   // Build 1427
       // USt aus Abrechnung erkennen
       // Build 1141: stand hier als newAb.mwst — eine Variable aus
       // dokBestaetigenMonat (Z. ~18744), die in dieser Funktion nicht existiert.
@@ -27517,7 +27729,7 @@ function dokAssignTermin(dokId, terminId){
   var d=(db.dokumente||[]).find(function(x){return x.id===dokId;});
   var t=(db.termine||[]).find(function(x){return x.id===terminId;});
   if(!d||!t) return;
-  d.terminId=terminId;
+  d.terminId=terminId; d._terminVonHand1427=true;
   var changed=dokMergeIntoTermin(d,t);
   save(db); rDokumente(); rTermine();
   showToast('✓ Mit "'+esc(t.titel||t.studio||t.datum)+'" verknüpft');
@@ -32731,7 +32943,7 @@ function rZahlungen(){
       dbv2.abrechnung_termin_links.forEach(function(l){
         var a = (dbv2.abrechnungen||[]).find(function(x){ return x.id === l.abrechnung_id; });
         if(a && a._ueberholt_durch) return;              // ueberholte K4-Korrektur nie zaehlen
-        var v = parseFloat(l.brutto_anteil_display);
+        var v = _ohneUst1428(a, parseFloat(l.brutto_anteil_display));   // Build 1428: eigene Rechnungen ohne Umsatzsteuer
         if(!(v > 0)) return;
         _anteil1209[l.termin_id] = (_anteil1209[l.termin_id] || 0) + v;
       });
@@ -32822,7 +33034,7 @@ function rZahlungen(){
   try{
     var _w1352=_weitereEinnahmen1352(_zahlYear), _wEl=document.getElementById('zahl-weitere1352');
     if(_wEl){
-      if(_w1352.summe>0){ _wEl.style.display='block'; _wEl.textContent='davon Nachvergütung '+fmtEur(_w1352.summe); }
+      if(_w1352.summe>0){ _wEl.style.display='block'; _wEl.textContent=[_w1352.summe-_w1352.gage>0.005?'davon Nachvergütung '+fmtEur(_w1352.summe-_w1352.gage):'', _w1352.gage?'Gagen ohne Termin '+fmtEur(_w1352.gage):''].filter(Boolean).join(' · '); }
       else _wEl.style.display='none';
     }
     var _vjEl=document.getElementById('zahl-vorjahr1358'), _vj=_vorjahr1358();
@@ -33325,8 +33537,22 @@ function rZahlungen(){
 // steuer_jahr). Gruppen: GVL (Abrechner GVL...), Streaming (Plattform-Ausschuettung),
 // Werbung (eigene Rechnungen ohne Termin, Klasse 3, z. B. FRIDGE Werbe-Nachgage),
 // Sonstige. Bei nur einem Streaming-Absender steht dessen Name statt "Streaming".
+// ── Build 1426 (Tim 25.12.2026): Nachgagen aelterer Jahre ─────────────
+// 2023 hat keine Belege in dbv2 (Buchhaltung laeuft erst ab 2026), darum fehlten GVL und Werbe-Nachgagen in Mein Jahr.
+// db.nachgage1426: [{id, datum, jahr, gruppe:'gvl'|'stream'|'werbung'|'sonst', name, netto, ausgezahlt, beleg, quelle}], kommt ueber die Datei (Feld "nachgagen").
+// Nur Statistik (Ring, "davon Nachverguetung", Startseite im selben Jahr). Keine Belege, kein Einfluss auf USt, DATEV oder Bankabgleich.
+// Steht dieselbe Belegnummer spaeter als Beleg in dbv2, zaehlt nur der Beleg.
+function _belegNr1426(x){ return String(x||'').toLowerCase().replace(/[^a-z0-9]/g,''); }
+function _nachgagen1426(jahr){
+  var L=(typeof db!=='undefined'&&db&&Array.isArray(db.nachgage1426))?db.nachgage1426:[]; if(!L.length) return [];
+  var da={}; ((typeof dbv2!=='undefined'&&dbv2&&dbv2.abrechnungen)||[]).forEach(function(a){ if(a&&a.beleg_nr) da[_belegNr1426(a.beleg_nr)]=1; });
+  return L.filter(function(x){ return x && String(x.jahr)===String(jahr) && parseFloat(x.netto) && !(x.gruppe==='gvl' && da[_belegNr1426(x.beleg)]); });
+}
 function _nvTeile1364(jahr){
   var T={gvl:0,stream:0,werbung:0,sonst:0,summe:0,streamNamen:{}};
+  _nachgagen1426(jahr).forEach(function(x){ if(x.gruppe==='gage') return;   // Build 1427: Gage ohne Kalendertermin zaehlt zum Jahr, nicht in den Ring
+    var v=parseFloat(x.netto)||0, g=T[x.gruppe]!=null&&x.gruppe!=='summe'&&x.gruppe!=='streamNamen'?x.gruppe:'sonst';   // Build 1426
+    T[g]+=v; T.summe+=v; if(g==='stream') T.streamNamen[String(x.name||'').split(/[ ,]/)[0]]=1; });
   if(typeof dbv2==='undefined'||!dbv2||!dbv2.abrechnungen) return T;
   var verkn={}; (dbv2.abrechnung_termin_links||[]).forEach(function(l){ verkn[l.abrechnung_id]=1; });
   var abr={}; (dbv2.abrechner||[]).forEach(function(a){ abr[a.id]=a; });
@@ -33381,8 +33607,9 @@ function _nvKreis1364(jahr){
 // nur Belege ohne Terminverknuepfung und nicht ueberholt; Jahr = steuer_jahr,
 // sonst Ausstellungsdatum. Die Analysen nach Studio/Sender bleiben bei den Terminen.
 function _weitereEinnahmen1352(jahr){
-  var out={summe:0,bezahlt:0,anzahl:0,gvl:0};
+  var out={summe:0,bezahlt:0,anzahl:0,gvl:0,gage:0};
   try{
+    _nachgagen1426(jahr).forEach(function(x){ var v=parseFloat(x.netto)||0; out.summe+=v; out.bezahlt+=v; out.anzahl++; if(x.gruppe==='gvl') out.gvl+=v; if(x.gruppe==='gage') out.gage+=v; });   // Build 1426: schon ausgezahlt; 1427: Gagen ohne Termin getrennt
     if(typeof dbv2==='undefined'||!dbv2||!dbv2.abrechnungen) return out;
     var verkn={};
     (dbv2.abrechnung_termin_links||[]).forEach(function(l){ verkn[l.abrechnung_id]=1; });
@@ -35056,6 +35283,29 @@ function _mev6K4Match(e){
   var all=byAusz.concat(byBer,byFol).filter(function(v,i,s){return s.indexOf(v)===i;});
   return {beleg:null, cands:all};
 }
+// ── Build 1427 (Tim 25.12.2026): Sammelzahlung ohne Studionummer ──────────────────────
+// EVA, TNT, Scheune, Anakan, docland, RRP schreiben "GAGE 20230301 GAGE 20230302" statt "2144/20230301". Ohne Nummer vor dem Schraegstrich
+// erkannte _mev6Extract nichts, und kein einzelner Beleg passt zum Betrag. Im Test 2023: 17 Zahlungen, 17.670,87 EUR.
+// Beweis statt Vermutung: gleicher Absender, Belegnummern aus dem Zweck, je Nummer genau ein Beleg, Summe auf den Cent. Ist der Zweck
+// abgeschnitten, duerfen Belege desselben Monats dazukommen, aber nur wenn genau eine Kombination aufgeht. Sonst bleibt alles wie bisher.
+function _mev6OhneNr1427(e, belege){
+  var x=String((e&&e.nachricht)||'').replace(/\s+/g,''), re=/GAGE:?(20\d{6})(?!\d)/gi, m, nr=[];
+  while((m=re.exec(x))!==null) if(nr.indexOf(m[1])<0) nr.push(m[1]);
+  if(!nr.length) return null;
+  var ziel=Math.round((parseFloat(e.betrag)||0)*100), c=function(ab){ return Math.round(_mev6Ausz(ab)*100); };
+  var frei=belege.filter(function(ab){ return /\/\d{8}$/.test(String(ab.beleg_nr||'')) && !ab._ueberholt_durch && _mev6StudioPasst(ab,e) && !_mev6FremdVerankert1329(ab,e); });
+  var muss=[], fehlt=0;
+  for(var i=0;i<nr.length;i++){ var k=frei.filter(function(ab){ return String(ab.beleg_nr).split('/')[1]===nr[i]; }); if(k.length>1) return null; if(k.length) muss.push(k[0]); else fehlt++; }
+  if(!muss.length || fehlt) return null;
+  var su=muss.reduce(function(a,ab){ return a+c(ab); },0);
+  if(Math.abs(su-ziel)<=1) return muss;
+  if(x.length<100) return null;   // Zweck vollstaendig, Summe passt nicht: nicht raten
+  var stamm=String(muss[0].beleg_nr).split('/')[0], mon={}; nr.forEach(function(n){ mon[n.slice(0,6)]=1; });
+  var rest=frei.filter(function(ab){ var p=String(ab.beleg_nr).split('/'); return p[0]===stamm && mon[p[1].slice(0,6)] && muss.indexOf(ab)<0; });
+  if(!rest.length || rest.length>14) return null;
+  var tr=[]; for(var b=1;b<(1<<rest.length) && tr.length<2;b++){ var q=su; for(var j=0;j<rest.length;j++) if(b&(1<<j)) q+=c(rest[j]); if(Math.abs(q-ziel)<=1) tr.push(b); }
+  return tr.length===1 ? muss.concat(rest.filter(function(ab,j){ return tr[0]&(1<<j); })) : null;
+}
 function _mev6Resolve(e){
   var k=_mev6Classify(e);
   if(k==='KLASSE4'){
@@ -35143,6 +35393,10 @@ function _mev6Resolve(e){
   if(!pool.length){
     if(sig) return { typ:'BELEG-LUECKE', konfidenz:100, belege:[], sumAusz:0, delta:null,
                      ustNote:'GS-Signal im VZ, aber kein Beleg in dbv2: '+ex.einzel.concat(ex.monats,ex.nnyyyy,ex.gvl||[]).join(', ') };
+    // Build 1427: "GAGE 20230301 GAGE 20230302" ohne Studionummer
+    var _on1427=_mev6OhneNr1427(e, belege);
+    if(_on1427){ var _os1427=_mev6Round(_on1427.reduce(function(a,ab){ return a+_mev6Ausz(ab); },0));
+      return { typ:_on1427.length>1?'GS-NR-SAMMEL':'GS-NR', konfidenz:100, belege:_on1427, sumAusz:_os1427, delta:_mev6Round(_os1427-betrag), ustNote:_mev6UstNote(_on1427) }; }
     // Fallback AUFTRAGGEBER+BETRAG
     var cand=belege.filter(function(ab){
       if(!_mev6StudioPasst(ab,e)) return false;
