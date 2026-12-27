@@ -653,6 +653,7 @@ select.sheet-input{padding-right:28px}
       <div class="settings-row" onclick="openAuftraggeberSheet()"><div class="sr-left" style="display:flex;align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" style="flex:none;margin-right:13px" aria-hidden="true"><defs><filter id="kris5" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.14 0.42" numOctaves="3" seed="5" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.4" result="d"/><feGaussianBlur in="d" stdDeviation="0.18"/></filter></defs><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" filter="url(#kris5)"><path d="M4 6.5c5-1 11-1 16 0"/><path d="M5 6.8c-.1 4.5-.1 9 0 13.2M19 6.8c.1 4.2.1 9 0 13.2"/><path d="M9.2 7c-.1 4.3-.1 8.6 0 12.9M14.8 7c.1 4.3.1 8.6 0 12.9"/><path d="M12 7v7"/></g></svg><div><div class="sr-label">Auftraggeber</div><div class="sr-sub">Adressbuch für Rechnungen</div></div></div><div class="sr-right" id="auftraggeber-status">›</div></div>
       <div class="settings-row" onclick="openApiKeySheet()"><div class="sr-left" style="display:flex;align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" style="flex:none;margin-right:13px" aria-hidden="true"><defs><filter id="kris6" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.14 0.42" numOctaves="3" seed="5" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.4" result="d"/><feGaussianBlur in="d" stdDeviation="0.18"/></filter></defs><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" filter="url(#kris6)"><path d="M14 5c3.5 1 5.5 4.5 4.6 8-.7 2.8-3.2 4.8-6 5-1.4 3-4 5-4 5l-2-2 1.5-1.5-1.5-1.5 1.6-1.6C7 15 8 9.5 11 6.6 11.9 5.7 12.9 5.2 14 5z"/><circle cx="14.5" cy="9.5" r="1.4"/></g></svg><div><div class="sr-label">KI-Schlüssel</div><div class="sr-sub">Anthropic API — liest deine Belege</div></div></div><div class="sr-right" id="api-key-status">Nicht gesetzt</div></div>
       <div class="settings-row" onclick="toggleOfflineLeser()"><div class="sr-left" style="display:flex;align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" style="flex:none;margin-right:13px" aria-hidden="true"><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 8h7M8.5 11.5h7M8.5 15h4"/></g></svg><div><div class="sr-label">Belege lokal lesen</div><div class="sr-sub">Studio-Gutschriften, GVL, eigene Rechnungen ohne KI</div></div></div><div class="sr-right" id="offline-leser-status">An</div></div>
+      <div class="settings-row" onclick="toggleAutoBuchen1437()"><div class="sr-left" style="display:flex;align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" style="flex:none;margin-right:13px" aria-hidden="true"><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M8.5 12.5l2.5 2.5 4.5-5.5"/></g></svg><div><div class="sr-label">Eindeutige Belege selbst buchen</div><div class="sr-sub">Nur wenn Termin, Rechenprobe und Dispo passen</div></div></div><div class="sr-right" id="auto-buchen-status">An</div></div>
       <div class="settings-row" onclick="openIcalWorkerSheet()"><div class="sr-left" style="display:flex;align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" style="flex:none;margin-right:13px" aria-hidden="true"><defs><filter id="kris7" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.14 0.42" numOctaves="3" seed="5" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.4" result="d"/><feGaussianBlur in="d" stdDeviation="0.18"/></filter></defs><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" filter="url(#kris7)"><circle cx="6" cy="12" r="3"/><circle cx="12" cy="12" r="3.4"/><path d="M18.5 9.2A3.4 3.4 0 1 0 20 12"/><circle cx="18" cy="12" r="3.4" opacity=".28"/></g></svg><div><div class="sr-label">Kalender-Sync</div><div class="sr-sub">iCal-URL</div></div></div><div class="sr-right" id="ical-worker-status">Nicht gesetzt</div></div>
       <div class="settings-row" onclick="openStudioEmailSheet()"><div class="sr-left" style="display:flex;align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" style="flex:none;margin-right:13px" aria-hidden="true"><defs><filter id="kris8" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.14 0.42" numOctaves="3" seed="5" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.4" result="d"/><feGaussianBlur in="d" stdDeviation="0.18"/></filter></defs><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" filter="url(#kris8)"><path d="M4.1 12.1 11 4.2l1.4 4.4 4.7-4.4-1 6.8 3.9 1.1-6.9 7.8-1.4-4.4L7 19.8l1-6.8z"/></g></svg><div><div class="sr-label">E-Mail-Adressen</div><div class="sr-sub">Studios</div></div></div><div class="sr-right" id="studio-email-status">Nicht gesetzt</div></div>
       <div class="settings-row" onclick="openStudioPwSheet()"><div class="sr-left" style="display:flex;align-items:center"><svg width="22" height="22" viewBox="0 0 24 24" style="flex:none;margin-right:13px" aria-hidden="true"><defs><filter id="kris9" x="-15%" y="-15%" width="130%" height="130%"><feTurbulence type="fractalNoise" baseFrequency="0.14 0.42" numOctaves="3" seed="5" result="w"/><feDisplacementMap in="SourceGraphic" in2="w" scale="1.4" result="d"/><feGaussianBlur in="d" stdDeviation="0.18"/></filter></defs><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" filter="url(#kris9)"><path d="M12 3.5l2.5 2.5-.4 1h-4.2l-.4-1z"/><path d="M8 7.5c1-.5 7-.5 8 0 .8 2 .8 9-4 12.5C7.2 16.5 7.2 9.5 8 7.5z"/><path d="M12 11v4M10.5 13h3" opacity=".5"/></g></svg><div><div class="sr-label">PDF-Passwörter</div><div class="sr-sub">Studios</div></div></div><div class="sr-right" id="studio-pw-status">Nicht gesetzt</div></div>
@@ -5860,7 +5861,7 @@ window._BETA_TESTER = (function(){
   // Build 1401: Zwei Termine am selben Tag im selben Studio, Titel hilft nicht weiter (im Kalender steht nur das Studio): Uhrzeit, Takes und Rolle entscheiden, sonst fragt die App statt zu raten.
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
-  if(elH) elH.textContent = '1436';
+  if(elH) elH.textContent = '1438';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -10415,7 +10416,7 @@ async function korrekturBuchen1341(dokId){
 }
 
 function _selbstBewertung1319(d){
-  var g = [], ok = [];
+  var g = [], ok = [], abw = [];   // abw: Build 1438
   function nein(x){ g.push(x); }
   try{
     if(!d) return {auto:false, gruende:['kein Beleg']};
@@ -10477,7 +10478,7 @@ function _selbstBewertung1319(d){
         if(belegt[t.id]) nein(lbl+': Termin doppelt im Beleg');
         belegt[t.id] = true;
         if(p.datum && t.datum !== p.datum) nein(lbl+': Termin an anderem Tag ('+t.datum+')');
-        if(p.titel && !_titelAehnlich(p.titel, t.titel||t.studio||'')) nein(lbl+': Titel weicht ab ('+(t.titel||'')+')');
+        if(p.titel && !_titelAehnlich(p.titel, t.titel||t.studio||'') && !(t.gvl_titel && _titelAehnlich(p.titel, t.gvl_titel))){ nein(lbl+': Titel weicht ab ('+(t.titel||'')+')'); if(_namTaugt1438(t)) abw.push({tid:t.id, titel:p.titel, termin:t.titel}); }   // Build 1438
         // eindeutig: kein zweiter Termin am selben Tag mit passendem Titel
         var zweite = (db.termine||[]).filter(function(x){ return x.id!==t.id && x.datum===t.datum && p.titel
           && _selbstStudioGleich1319(x.studio, t.studio) && _titelAehnlich(p.titel, x.titel||''); });
@@ -10527,7 +10528,7 @@ function _selbstBewertung1319(d){
     }
   }catch(e){ g.push('Prüfung fehlgeschlagen: '+e.message); }
   if(typeof korr!=='undefined' && korr) return {auto:false, korrektur:(g.length===0?korr.art:null), gruende:g, bestanden:ok};
-  return {auto: g.length===0, gruende:g, bestanden:ok};
+  return {auto: g.length===0, gruende:g, bestanden:ok, titelAbw:abw};
 }
 
 // ── Build 1320: Selbst buchen per Knopf (Schritt 2, Teil 2) ─────────────────────────────────────
@@ -10554,16 +10555,18 @@ function _selbstWarte1320(fn, ms){
 function _selbstPause1320(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
 var _selbstLaeuft1320 = false;
 
-async function _selbstBuchenAlle1320(ohneRueckfrage){
+async function _selbstBuchenAlle1320(ohneRueckfrage, nur1437){   // nur1437: Beleg-IDs des automatischen Laufs
   if(_selbstLaeuft1320) return {gebucht:[], uebersprungen:[]};
   _korrekturNachziehen1427();   // Build 1427
-  var kand = _selbstKandidaten1320();
+  var kand = _selbstKandidaten1320().filter(function(d){ return !nur1437 || nur1437.indexOf(d.id)>=0; });   // Build 1437
+  if(nur1437 && !kand.length) return {gebucht:[], uebersprungen:[]};
   if(!kand.length){ showToast('Kein eindeutiger Beleg offen'); return {gebucht:[], uebersprungen:[]}; }
   if(!ohneRueckfrage && !confirm(kand.length+(kand.length===1?' eindeutigen Beleg':' eindeutige Belege')+' jetzt buchen?\n\nJede Buchung lässt sich danach einzeln zurücknehmen.')) return {gebucht:[], uebersprungen:[]};
   _selbstLaeuft1320 = true;
   var gebucht = [], ueber = [];
   try{
     for(var i=0;i<kand.length;i++){
+      _autoSchirm1437('Buche '+(i+1)+' von '+kand.length+' …');
       var d = (db.dokumente||[]).find(function(x){ return x.id===kand[i].id; });
       if(!d || d.bestaetigt){ continue; }
       var bew = _selbstBewertung1319(d);
@@ -10599,7 +10602,7 @@ async function _selbstBuchenAlle1320(ohneRueckfrage){
       if(!d || !d.bestaetigt || !neu.length){ ueber.push({id:dokId, nr:(d&&d.gutschrift_nr)||'', grund:'Buchung nicht zustande gekommen'}); continue; }
       var am = new Date().toISOString();
       neu.forEach(function(a){ a._selbst1320 = {am:am, bestanden:bew.bestanden}; });
-      d._selbstGebucht1320 = {am:am, termineVorher:vorher, abrechnungen:neu.map(function(a){ return a.id; }),
+      d._selbstGebucht1320 = {am:am, neu1437:true, nachher1437:_autoNachher1437(vorher), termineVorher:vorher, abrechnungen:neu.map(function(a){ return a.id; }),
         legacy:(db.abrechnungen||[]).filter(function(a){ return legVorher.indexOf(a.id)<0; }).map(function(a){ return a.id; })};
       gebucht.push({id:dokId, nr:d.gutschrift_nr||d.dateiname, brutto:d.brutto});
       if(typeof v2Save==='function') v2Save();
@@ -10610,10 +10613,90 @@ async function _selbstBuchenAlle1320(ohneRueckfrage){
     try{ dokDetailClose(); }catch(e){}
     try{ var dp=document.getElementById('detail-panel'); if(dp) dp.classList.remove('open'); ctid=null; }catch(e){}
     try{ switchView('dokumente'); }catch(e){}
+    kand.forEach(function(k){ if(!gebucht.some(function(g){ return g.id===k.id; })) _auto1437.fehl[k.id]=true; });   // Build 1437: nicht im Kreis versuchen
+    _autoSchirm1437(null);
     rDokumente();
   }
   showToast('✓ '+gebucht.length+' selbst gebucht'+(ueber.length?' · '+ueber.length+' zu prüfen':''));
   return {gebucht:gebucht, uebersprungen:ueber};
+}
+
+// ── Build 1437: eindeutige Belege automatisch buchen (Tim 27.12.2026) ──────────────────────────────
+// Bisher startete Tim den Lauf per Knopf (1320). Jetzt startet ihn die App, sobald die Belegliste offen und in Ruhe ist.
+// Regeln, Buchungsweg und Zuruecknehmen sind dieselben (_selbstBewertung1319, _selbstBuchenAlle1320). Es wird nichts zusaetzlich freigegeben.
+// Nie waehrend gelesen, getippt oder ein Beleg/Termin/Fenster offen ist. Zurueckgenommene Belege bleiben offen (_selbstZurueck1320).
+// Scheitert eine Buchung, versucht die App es bis zum Neustart nicht noch einmal; der Knopf bleibt dafuer stehen.
+var _auto1437 = {pruefen:false, ruhe:'', fehl:{}, lesen:{}};
+function _autoBuchenAn1437(){ return !(db && db.profil && db.profil.autoBuchen1437===false); }
+function toggleAutoBuchen1437(){
+  if(!db.profil) db.profil={};
+  db.profil.autoBuchen1437 = !_autoBuchenAn1437(); save(db);
+  _autoStatus1437(); _auto1437.pruefen = true;
+  showToast(db.profil.autoBuchen1437 ? 'Eindeutige Belege werden automatisch gebucht' : 'Eindeutige Belege buchst du wieder per Knopf');
+}
+function _autoStatus1437(){ var el=document.getElementById('auto-buchen-status'); if(el) el.textContent=_autoBuchenAn1437()?'An':'Aus'; }
+function _autoKandidaten1437(){ return _selbstKandidaten1320().filter(function(d){ return !_auto1437.fehl[d.id]; }); }
+// Ruhe: Belegliste sichtbar, nichts liegt darueber, niemand tippt, kein Lesen
+function _autoRuhe1437(){
+  if(_selbstLaeuft1320 || _selbstLeseStand1322 || document.visibilityState!=='visible') return false;
+  var j=Date.now(); if(Object.keys(_auto1437.lesen).some(function(k){ return j-_auto1437.lesen[k]<120000; })) return false;
+  var v=document.getElementById('view-dokumente'), l=document.getElementById('dokumente-list'); if(!v || !v.classList.contains('active') || !l) return false;
+  if(document.querySelector('.detail-panel.open')) return false;
+  var a=document.activeElement; if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return false;
+  var m=document.getElementById('dok-menu'); if(m && m.style.display!=='none') return false;
+  var b=l.getBoundingClientRect(), x=document.elementFromPoint(b.left+b.width/2, b.top+Math.min(b.height/2, 220));
+  return !!x && l.contains(x);
+}
+async function _autoTakt1437(){
+  try{
+    if(!_auto1437.pruefen || !_autoBuchenAn1437()) return;
+    if(!_autoRuhe1437()){ _auto1437.ruhe=''; return; }
+    var k=_autoKandidaten1437(); if(!k.length){ _auto1437.pruefen=false; _auto1437.ruhe=''; return; }
+    var s=k.map(function(d){ return d.id; }).join('|'); if(_auto1437.ruhe!==s){ _auto1437.ruhe=s; return; }   // zwei Takte unveraendert
+    _auto1437.pruefen=false; _auto1437.ruhe='';
+    await _selbstBuchenAlle1320(true, k.map(function(d){ return d.id; }));
+  }catch(e){ console.warn('[1437]', e); }
+}
+setInterval(_autoTakt1437, 1200);
+// Waehrend des Laufs oeffnet die App Belege und Termine selbst. Der Schirm verhindert, dass ein Tipp dazwischen landet.
+function _autoSchirm1437(txt){
+  var o=document.getElementById('auto-schirm1437');
+  if(txt===null){ if(o) o.remove(); return; }
+  if(!o){ o=document.createElement('div'); o.id='auto-schirm1437';
+    o.style.cssText='position:fixed;inset:0;z-index:99990;background:rgba(246,244,239,.94);display:flex;align-items:center;justify-content:center;touch-action:none';
+    document.body.appendChild(o); }
+  o.innerHTML='<div style="font-size:15px;font-weight:700;color:#201E1A;text-align:center;padding:24px">'+esc(txt)+'</div>';
+}
+// Meldung: jede Selbst-Buchung ab 1437 bleibt oben stehen, bis Tim sie wegtippt. Aeltere wie bisher nur am selben Tag.
+function _autoNeu1437(){
+  var h=new Date().toISOString().slice(0,10);
+  return (db.dokumente||[]).filter(function(d){ var g=d && d._selbstGebucht1320; return g && (g.neu1437===true || (g.neu1437===undefined && String(g.am||'').slice(0,10)===h)); });
+}
+function _autoGesehen1437(){ _autoNeu1437().forEach(function(d){ d._selbstGebucht1320.neu1437=false; }); save(db); rDokumente(); }
+function _autoMeldung1437(){
+  var neu=_autoNeu1437(); if(!neu.length) return '';
+  return '<div id="auto-meldung1437" style="margin-bottom:10px;padding:12px 14px;background:var(--card);border:1px solid var(--hair);border-radius:12px;font-size:12px;color:var(--ink2)">'
+    + '<b style="font-size:13px;color:#201E1A">Selbst gebucht: '+neu.length+'</b>'
+    + neu.map(function(d){
+        var tit=[]; (d.sessions&&d.sessions.length?d.sessions:[d]).forEach(function(x){ var t=String(x.titel||'').trim(); if(t && tit.indexOf(t)<0) tit.push(t); });
+        var ti=tit.slice(0,2).join(', ')+(tit.length>2?' +'+(tit.length-2):'');
+        return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--hair);margin-top:8px">'
+          + '<div onclick="dokOpenDetail(\''+d.id+'\')" style="flex:1;min-width:0;cursor:pointer"><div style="font-weight:700;color:#201E1A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(ti||d.studio||d.dateiname||'Beleg')+'</div>'
+          + '<div style="font-size:11px;color:var(--ink3)"><b style="color:var(--ink2)">'+fmtEur(parseFloat(d.brutto)||0)+'</b> · '+esc(d.gutschrift_nr||d.dateiname||'')+(d.datum?' · '+fd(d.datum):'')+'</div></div>'
+          + '<span onclick="_selbstZuruecknehmen1320(\''+d.id+'\')" style="flex:none;color:var(--ai);font-weight:700;cursor:pointer;touch-action:manipulation;padding:8px 0">Zurücknehmen</span></div>'; }).join('')
+    + '<button type="button" onclick="_autoGesehen1437()" style="width:100%;margin-top:8px;background:#fff;color:var(--ink2);border:1px solid var(--hair);border-radius:10px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation">Gesehen</button></div>';
+}
+// Zuruecknehmen ist jetzt laenger moeglich. Was Tim nach der Buchung am Termin geaendert hat, bleibt dabei erhalten.
+var _EIGEN1437=['datum','uhrzeit','uhrzeit_bis','titel','studio','rolle','takes','kommgage','rate','sender','episode','regie','memo','notizen','gvl_staffel','gvl_takes','gvl_takes_detail','_manualFields'];
+function _autoNachher1437(vorher){
+  var o={}; Object.keys(vorher).forEach(function(tid){ var t=(db.termine||[]).find(function(x){ return x.id===tid; }); if(!t) return;
+    var n={}; _EIGEN1437.forEach(function(k){ if(JSON.stringify(t[k])!==JSON.stringify(vorher[tid][k])) n[k]=t[k]===undefined?null:JSON.parse(JSON.stringify(t[k])); }); o[tid]=n; });
+  return o;
+}
+function _autoEigene1437(t, alt, nach){
+  var o={}; if(!nach) return o;
+  _EIGEN1437.forEach(function(k){ var n=(k in nach)?nach[k]:alt[k]; if(JSON.stringify(t[k]===undefined?null:t[k])!==JSON.stringify(n===undefined?null:n)) o[k]=t[k]; });
+  return o;
 }
 
 function _selbstZuruecknehmen1320(dokId, ohneRueckfrage){
@@ -10628,9 +10711,10 @@ function _selbstZuruecknehmen1320(dokId, ohneRueckfrage){
   Object.keys(info.termineVorher||{}).forEach(function(tid){
     var t = (db.termine||[]).find(function(x){ return x.id===tid; });
     if(!t) return;
-    var alt = info.termineVorher[tid];
+    var alt = info.termineVorher[tid], eigen = _autoEigene1437(t, alt, (info.nachher1437||{})[tid]);   // Build 1437
     Object.keys(t).forEach(function(k){ delete t[k]; });
     Object.keys(alt).forEach(function(k){ t[k] = alt[k]; });
+    Object.keys(eigen).forEach(function(k){ if(eigen[k]===undefined) delete t[k]; else t[k] = eigen[k]; });
   });
   d.bestaetigt = false; d.awaitConfirm = true; d._selbstZurueck1320 = true;
   _pdfIdbAlle1323().then(function(alle){ var e = alle.find(function(x){ return x.id===dokId; }); if(e && e.rec && e.rec.dataURL && !d.dataURL){ d.dataURL = e.rec.dataURL; try{ rDokumente(); }catch(_){} } });   // Build 1323
@@ -10646,8 +10730,6 @@ function _selbstZuruecknehmen1320(dokId, ohneRueckfrage){
 function _selbstBannerHtml1320(){
   try{
     var n = _selbstKandidaten1320().length;
-    var heute = new Date().toISOString().slice(0,10);
-    var gebucht = (db.dokumente||[]).filter(function(d){ return d._selbstGebucht1320; });
     var h = '';
     // Build 1322: ungelesene Belege zuerst lesen (lokal), dann buchen; waehrend des Laufs Fortschritt
     var _st = (typeof _selbstLeseStand1322!=='undefined') ? _selbstLeseStand1322 : null;
@@ -10670,14 +10752,9 @@ function _selbstBannerHtml1320(){
     if(n) h += '<div style="margin-bottom:10px;padding:12px 14px;background:#e8efe6;border:1.5px solid #cfd8cc;border-radius:12px">'
       + '<div style="font-size:13px;font-weight:700;color:#201E1A;margin-bottom:8px">'+n+(n===1?' Beleg ist eindeutig':' Belege sind eindeutig')+'</div>'
       + '<button type="button" onclick="_selbstBuchenAlle1320(true)" style="width:100%;background:var(--accent);color:#fff;border:none;border-radius:10px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;touch-action:manipulation">✓ '+(n===1?'Eindeutigen Beleg buchen':n+' eindeutige Belege buchen')+'</button>'
-      + '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Termin, Rechenprobe und Dispo passen. Alles andere bleibt bei dir.</div>'
+      + '<div style="font-size:11px;color:var(--ink3);margin-top:6px">Termin, Rechenprobe und Dispo passen. '+(_autoBuchenAn1437()?'Die App bucht das gleich selbst, der Knopf geht auch.':'Alles andere bleibt bei dir.')+'</div>'
       + '</div>';
-    var neu = gebucht.filter(function(d){ return String(d._selbstGebucht1320.am||'').slice(0,10)===heute; });
-    if(neu.length) h += '<div style="margin-bottom:10px;padding:10px 14px;background:var(--card);border:1px solid var(--hair);border-radius:12px;font-size:12px;color:var(--ink2)">'
-      + '<b>Heute selbst gebucht: '+neu.length+'</b><br>'
-      + neu.map(function(d){ return esc(d.gutschrift_nr||d.dateiname||'')+' · '+fmtEur(parseFloat(d.brutto)||0)
-          + ' <span onclick="_selbstZuruecknehmen1320(\''+d.id+'\')" style="color:var(--ai);font-weight:700;cursor:pointer;touch-action:manipulation">Zurücknehmen</span>'; }).join('<br>')
-      + '</div>';
+    h += _autoMeldung1437();   // Build 1437: bleibt bis zum Wegtippen
     return h;
   }catch(e){ return ''; }
 }
@@ -16996,6 +17073,7 @@ function rProfil(){
   // API-Key Status in Profil-Liste
   var apiStatus=document.getElementById('api-key-status');
   if(apiStatus) apiStatus.textContent=getKey()?'Gesetzt ✓':'Nicht gesetzt';
+  _autoStatus1437();   // Build 1437
   var _olStatus=document.getElementById('offline-leser-status');
   if(_olStatus) _olStatus.textContent=_offlineLeserAktiv()?'An':'Aus';
   // iCal Status in Profil-Liste
@@ -19874,6 +19952,7 @@ function dl1368Uebernehmen(){
 function rDokumente(){
   var el = document.getElementById('dokumente-list');
   if(!el) return;
+  _auto1437.pruefen = true;   // Build 1437
   if(!db.dokumente) db.dokumente = [];
   if(!_selbstLaeuft1320 && !_selbstLeseStand1322) _korrekturNachziehen1427();   // Build 1427
 
@@ -19938,7 +20017,7 @@ function rDokumente(){
   });
 
   if(!docs.length){
-    el.innerHTML = _archivToggleHtml + '<div style="text-align:center;padding:48px 20px;color:#999;display:flex;flex-direction:column;align-items:center;gap:6px">'
+    el.innerHTML = _pdfWaisenHtml1323() + _selbstBannerHtml1320() + _archivToggleHtml + '<div style="text-align:center;padding:48px 20px;color:#999;display:flex;flex-direction:column;align-items:center;gap:6px">'
       +'<svg viewBox="0 0 320 190" style="width:min(300px,84%);height:auto;display:block;margin:0 auto 12px" aria-hidden="true"><defs><filter id="wlEmpty" x="-20%" y="-20%" width="140%" height="140%"><feTurbulence type="fractalNoise" baseFrequency=".045 .16" numOctaves="4" seed="3" result="warp"/> <feDisplacementMap in="SourceGraphic" in2="warp" scale="4.5" result="disp"/> <feTurbulence type="fractalNoise" baseFrequency=".28 .5" numOctaves="3" seed="11" result="dry1"/> <feComponentTransfer in="dry1" result="dryA"><feFuncA type="discrete" tableValues="0 0 1 1 1 1 1 1"/></feComponentTransfer> <feComposite in="disp" in2="dryA" operator="in" result="torn"/> <feTurbulence type="fractalNoise" baseFrequency=".12" numOctaves="2" seed="21" result="cloud"/> <feComponentTransfer in="cloud" result="cloudA"><feFuncA type="table" tableValues="0.25 0.55 0.85 1"/></feComponentTransfer> <feComposite in="torn" in2="cloudA" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="body"/> <feGaussianBlur in="disp" stdDeviation="1.1" result="bleedRaw"/> <feComponentTransfer in="bleedRaw" result="bleed"><feFuncA type="linear" slope="0.28"/></feComponentTransfer> <feMerge><feMergeNode in="bleed"/><feMergeNode in="body"/></feMerge></filter></defs><g filter="url(#wlEmpty)"><path fill="#201E1A" stroke="none" opacity=".93" d="M84 94q0 50 76 50t76-50q0 6-4 10-8 46-72 46t-72-46q-4-4-4-10z"/><path fill="#201E1A" stroke="none" opacity=".95" d="M160 78c-42 0-76 8-76 17s34 17 76 17 76-8 76-17-34-17-76-17zm0 7c34 0 62 5 62 10s-28 10-62 10-62-5-62-10 28-10 62-10z"/><path stroke="#3a362f" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" opacity=".4" stroke-dasharray="8 3 2 4" d="M100 110q26 16 60 16t60-16M110 124q22 12 50 12t50-12M124 136q18 8 36 8t36-8"/><path stroke="#3a362f" fill="none" stroke-linecap="round" stroke-width="1.4" opacity=".24" stroke-dasharray="5 4" d="M136 102v40M160 104v42M184 102v40"/><path fill="#201E1A" stroke="none" opacity=".8" d="M40 160c60-5 120-6 180-4 40 1 70 1 100 4 2 0 2 3 0 3-90 3-190 3-280 0-2 0-2-3 0-3z"/></g><rect x="291" y="163" width="11" height="11" rx="2.4" fill="#B14A3F" opacity=".85" transform="rotate(-6 296.5 168.5)"/></svg>'
       +'<div class="empty-title">Noch liegt nichts an</div>'
       +'<div class="empty-sub">Was du hereinholst, wird gelesen und dem<br>passenden Drehtag zugeordnet.</div>'
@@ -20190,6 +20269,56 @@ function _korrekturNachziehen1427(){
 }
 function _korrHat1427(k, tid){ return !!k && (k.termin===tid || (k.termine||[]).indexOf(tid)>=0); }
 
+// ── Build 1438 (Tim 27.12.2026): Titelvergleich kennt die Namen der GVL-Liste ─────────────────────
+// Anlass: Arena 2559/20261204 "Navy CIS -24-" gegen Termin "NCIS" hiess "Titel weicht ab", obwohl die GVL-Seite beide laengst als eine Serie fuehrt.
+// Quellen: _ALIAS1380 und db.gvl1369.alias (gleiche Produktion), _ARBEITSTITEL1372, deutsche und Originaltitel (_TITDE1434, _TITOR1435, titelDe, titelOrig).
+// Verglichen wird der ganze Name (ohne Staffel, Klammern, Satzzeichen), nie einzelne Woerter. Aus alten Buchungen lernt die App bewusst nichts:
+// im Kalender stand auch schon "NCIS", aufgenommen wurde Vought Rising. Neue Paare entstehen nur durch die GVL-Pruefung oder Tims Tipp (prodGleich1438).
+var _namIdx1438={t:0, m:{}};
+// Arbeitstitel, die Belege oder Kalender mehrfach fuer dieselbe Produktion nennen (gegen Backup 26.12.2026 geprueft). Nur fuer den Vergleich, die GVL-Liste bleibt.
+var _NAMEN1438={'wool':'Silo', 'mechanical':'Silo', 'starcams':'Maximum Pleasure Guaranteed', 'out of the kitchen':'Daredevil', 'dreamland vght':'Vought Rising'};
+function _namNorm1438(x){ return String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim().replace(/^(the|der|die|das) (?=.)/,''); }
+function _namVar1438(x){
+  var L=[], dazu=function(y){ y=_namNorm1438(y); [y, y.replace(/^\d{3,5}( \d{1,2})? (?=[a-z]{3})/,'')].forEach(function(z){ if(z.length>1 && L.indexOf(z)<0) L.push(z); }); }, r=String(x||'').trim(); if(!r) return L;
+  var m=/^[^\/]{1,20}\/(.+)$/.exec(r); if(m) r=m[1].trim();                       // "Arena / NCIS"
+  var alle=[r]; try{ alle.push(_titelSauber1427(r).titel); }catch(e){}
+  alle.forEach(function(y){ dazu(y); dazu(y.replace(/\([^)]*\)/g,' ')); var k=/\(([^)]{4,})\)/.exec(y); if(k) dazu(k[1]); dazu(y.split(/ [\u2013-] /)[0]); });
+  return L;
+}
+function _namIndex1438(){
+  if(Date.now()-_namIdx1438.t<3000) return _namIdx1438.m;
+  var g=(typeof db!=='undefined' && db && db.gvl1369)||{}, M={}, zu=function(name, key){ key=_namNorm1438(key); _namVar1438(name).forEach(function(v){ if(!M[v]) M[v]={}; M[v][key]=1; }); };
+  var al=Object.assign({}, _NAMEN1438, typeof _ARBEITSTITEL1372!=='undefined'?_ARBEITSTITEL1372:{}, _ALIAS1380, g.alias||{});
+  Object.keys(al).forEach(function(a){ zu(a, al[a]); zu(al[a], al[a]); });
+  [_TITDE1434, _TITOR1435, g.titelDe||{}, g.titelOrig||{}].forEach(function(T){ Object.keys(T).forEach(function(k){ var z=_gvlAlias1380(k)||k; zu(k, z); if(T[k]) zu(T[k], z); }); });
+  _namIdx1438={t:Date.now(), m:M}; return M;
+}
+function _gleicheProd1438(a, b){
+  try{
+    var A=_namVar1438(a), B=_namVar1438(b); if(!A.length || !B.length) return false;
+    if(A.some(function(x){ return B.indexOf(x)>=0; })) return true;
+    var M=_namIndex1438(), K={}; A.forEach(function(x){ K[x]=1; Object.keys(M[x]||{}).forEach(function(k){ K[k]=1; }); });
+    return B.some(function(x){ return K[x] || Object.keys(M[x]||{}).some(function(k){ return K[k]; }); });
+  }catch(e){ return false; }
+}
+// Titel am Termin, die nur Studio, Raum oder Art der Aufnahme nennen, taugen nicht als Name einer Produktion
+function _namTaugt1438(t){
+  var n=_namNorm1438(String((t&&t.titel)||'').replace(/^[^\/]{1,20}\//,'')), st=_namNorm1438(t&&t.studio); if(n.length<4) return false;
+  if(st && (n===st || n.indexOf(st)===0 || st.indexOf(n)===0)) return false;
+  return !/^(retakes?|finals?|pick ?ups?|trailer|casting|aufnahme|dreh|hoerspiel|horspiel|werbung|voice ?over|termin|synchron|neues ereignis)\b/.test(n);
+}
+// Tims Tipp: Belegtitel und Termintitel sind dieselbe Produktion. Gilt danach fuer alle Belege und fuer die GVL-Liste (dort "rueckgaengig" auf der Karte).
+function prodGleich1438(dokId, tid, titel){
+  var t=(db.termine||[]).find(function(x){ return x.id===tid; }); if(!t || !titel) return;
+  var bt=_titelSauber1427(titel).titel, anz=_gvlTitel1380(t), fest=!!(t.gvl_titel||_gvlAlias1380(t.titel)), ziel=fest?anz:(_gvlAlias1380(titel)||_gvlAlias1380(bt)||bt);
+  if(!confirm('„'+bt+'“ und „'+(t.titel||anz)+'“ sind dieselbe Produktion?\n\nDie App merkt sich das für alle Belege und führt beide in der GVL-Liste als „'+ziel+'“.')) return;
+  var g=_g1369(); if(!g.alias) g.alias={};
+  if(!fest) _titelSetzen1381(_gvlKey1380(t), ziel, 'beleg');
+  [bt, titel].forEach(function(x){ var k=String(x).trim().toLowerCase(); if(k && k!==ziel.toLowerCase()){ g.alias[k]=ziel; _gvlUmbenennen1380(k, ziel); } });
+  _namIdx1438.t=0; _auto1437.pruefen=true; save(db); showToast('Gemerkt: '+ziel);
+  try{ dokOpenDetail(dokId); }catch(e){}
+}
+
 function _titelAehnlich(a, b){
   try{
     var norm=function(x){ return String(x||'').toLowerCase()
@@ -20239,6 +20368,7 @@ function _titelAehnlich(a, b){
     var treffer=wa.filter(function(w){ return wb.indexOf(w)>=0; }).length;
     if(treffer>0) return true;
     // Praefix-Aehnlichkeit (Tippfehler/Abkuerzungen): erste 5 Zeichen gleich?
+    if(_gleicheProd1438(a, b)) return true;   // Build 1438: gleiche Produktion laut GVL-Namen
     return wa[0].slice(0,4)===wb[0].slice(0,4); // Build 1099: 4 statt 5 — 'Arte42' vs 'arte 42'
   }catch(e){ return true; }                   // Fehler -> wie bisher anzeigen
 }
@@ -22271,6 +22401,9 @@ function _sthHTeilbelegeAnlegen(mutter, liste, key, done, quelle){
 }
 
 function dokAnalyseDoc(d, key, cb){
+  // Build 1437: solange gelesen wird, bucht die Automatik nicht (hoechstens 2 Minuten, falls ein Rueckruf ausbleibt)
+  var _lid1437=d && d.id, _cb1437=cb; if(_lid1437) _auto1437.lesen[_lid1437]=Date.now();
+  cb=function(){ delete _auto1437.lesen[_lid1437]; _auto1437.pruefen=true; if(_cb1437) return _cb1437.apply(this, arguments); };
   // Bild nicht mehr im Speicher — iOS hat es verworfen
   if(!d.dataURL && d.mime!=='application/pdf'){
     showToast('⚠ Bild nicht mehr im Speicher — bitte Dokument löschen und neu einlesen');
@@ -26033,18 +26166,24 @@ body+='<div style="background:var(--green2);border:2px solid var(--accent2);bord
                 ? '<b>Storno passt.</b> Hebt genau den gebuchten Betrag am Termin auf, Rechenprobe stimmt. Bitte bestätigen.'
                 : '<b>Neufassung passt.</b> Gehört zum Storno, Termin und Rechenprobe stimmen. Bitte bestätigen.')
             : _sb1319.auto
-            ? '<b>Würde ich selbst buchen.</b> Format, Termin, Rechenprobe und Dispo passen.'
+            ? '<b>Eindeutig.</b> Format, Termin, Rechenprobe und Dispo passen.'
             : '<b>Zu prüfen:</b><br>' + _sb1319.gruende.slice(0,4).map(function(x){ return esc(x); }).join('<br>')
               // Build 1339: "…und N weitere" aufklappbar statt toter Text
               + (_sb1319.gruende.length > 4
                   ? '<span style="display:none">' + _sb1319.gruende.slice(4).map(function(x){ return '<br>'+esc(x); }).join('') + '</span>'
                     + '<span role="button" onclick="this.previousElementSibling.style.display=\'inline\';this.style.display=\'none\'" style="color:var(--accent);font-weight:700;cursor:pointer;touch-action:manipulation;padding:4px 0;display:block">…und '+(_sb1319.gruende.length-4)+' weitere anzeigen</span>'
                   : ''))
+        + (_sb1319.titelAbw||[]).map(function(x){   // Build 1438
+            return '<button type="button" onclick="prodGleich1438(\''+d.id+'\',\''+x.tid+'\',this.dataset.t)" data-t="'+esc(x.titel).replace(/"/g,'&quot;')+'" style="display:block;width:100%;margin-top:9px;background:#fff;color:var(--accent);border:1.5px solid #cfd8cc;border-radius:8px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation">Gleiche Produktion, merken</button>'; }).join('')
         + (function(){ try{ var kp=_korrekturPaar1341(d.id); if(!kp) return '';
             return '<button type="button" onclick="korrekturBuchen1341(\''+d.id+'\')" style="display:block;width:100%;margin-top:9px;background:var(--accent);color:#fff;border:none;border-radius:8px;padding:10px;font-size:13px;font-weight:700;cursor:pointer;touch-action:manipulation">Korrektur buchen · '+(kp.diff>=0?'+':'')+fmtEur(kp.diff)+'</button>'
               + '<div style="font-size:10.5px;opacity:.7;margin-top:4px">Bucht Storno '+esc(kp.storno.gutschrift_nr||'')+' und Neufassung '+esc(kp.neu.gutschrift_nr||'')+' zusammen, in der richtigen Reihenfolge.</div>';
           }catch(e){ return ''; } })()
-        + '<div style="font-size:10.5px;opacity:.6;margin-top:3px">Selbst-Prüfung, noch ohne automatische Buchung</div>'
+        + '<div style="font-size:10.5px;opacity:.6;margin-top:3px">'+(!_sb1319.auto ? 'Wird nicht automatisch gebucht'   // Build 1437
+            : d._selbstZurueck1320 ? 'Von dir zurückgenommen, wird nicht noch einmal automatisch gebucht'
+            : _auto1437.fehl[d.id] ? 'Automatisch buchen hat nicht geklappt, bitte von Hand buchen'
+            : _autoBuchenAn1437() ? 'Noch nicht gebucht. Die App bucht ihn selbst, sobald du zurück in der Belegliste bist'
+            : 'Noch nicht gebucht, automatisches Buchen ist aus')+'</div>'
         + '</div>' + body;
     }
   }catch(e){}
