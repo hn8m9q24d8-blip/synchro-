@@ -2108,8 +2108,8 @@ function _gvlKey1380(t){ return _gvlTitel1380(t).toLowerCase(); }
 function _gvlUmbenennen1380(a, neu){
   var g=db.gvl1369; if(!g) return 0; a=String(a||'').trim().toLowerCase(); var b=String(neu||'').trim().toLowerCase(); if(!a||!b||a===b) return 0; var n=0;
   ['lauf','titelDe','titelOrig','laufQ','titelDeQ','film','istFilm'].forEach(function(f){ var o=g[f]; if(o && o[a]!=null){ if(o[b]==null) o[b]=o[a]; delete o[a]; n++; } });
-  ['status','stSt','nfolgen','laufFolge','nfolgenQ','tv','besetzung','fkGesucht','figur1422'].forEach(function(f){ var o=g[f]; if(!o) return; Object.keys(o).forEach(function(k){
-    var teile=k.split('|'), i=(f==='status'||f==='stSt')?1:0;
+  ['status','stSt','nfolgen','laufFolge','nfolgenQ','tv','besetzung','fkGesucht','figur1422','handF1441'].forEach(function(f){ var o=g[f]; if(!o) return; Object.keys(o).forEach(function(k){
+    var teile=k.split('|'), i=(f==='status'||f==='stSt'||f==='handF1441')?1:0;
     if(teile[i]===a){ teile[i]=b; var nk=teile.join('|'); if(o[nk]==null){ o[nk]=o[k]; if(f==='status' && o[nk] && o[nk].t) o[nk].t=neu; } delete o[k]; n++; }
   }); });
   return n;
@@ -5861,7 +5861,8 @@ window._BETA_TESTER = (function(){
   // Build 1401: Zwei Termine am selben Tag im selben Studio, Titel hilft nicht weiter (im Kalender steht nur das Studio): Uhrzeit, Takes und Rolle entscheiden, sonst fragt die App statt zu raten.
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
-  if(elH) elH.textContent = '1440';
+  // Build 1442: Ring "Nachverguetung": unter GVL steht zusaetzlich, was davon auf dem Konto ankam. Nur Anzeige.
+  if(elH) elH.textContent = '1442';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -13277,6 +13278,7 @@ function gvl1369NFolgen(i, staffelKey){
   var g=_g1369(), nk=k.key+'|'+staffelKey, alt=g.nfolgen[nk]||'';
   var _P=(window._gvlProds1377||{})[k.key], _st=_P&&_P.staffeln&&_P.staffeln[staffelKey];   // Build 1384
   var _V=_st?_gvlVerteil1384(k.key, staffelKey, _st, g, (g.lauf||{})[k.key]||0, k.jahr):null; if(_V&&!_V.hand&&_V.nF) alt=_V.nF;
+  if(_V&&_V.genau&&document.getElementById('gvl-det1377')){ hfAuf1441(i, staffelKey, 0); return; }   // Build 1441
   var v=prompt('In wie vielen Folgen dieser Staffel warst du in diesem Jahr dabei? Leer = so viele, wie die Dispos belegen.', alt);
   if(v===null) return;
   v=parseInt(String(v).replace(/[^0-9]/g,''))||0;
@@ -14253,6 +14255,21 @@ function _fkHtml1417(i, key, sk, st, V, rolle){
   if(gesch) h+='<button onclick="gvlFk1417('+i+',\''+sk+'\')" style="margin-top:4px;min-height:44px;border:0;background:none;padding:0;font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;font-family:var(--sans)">Folgen mit deiner Rolle eintragen</button>';
   return h;
 }
+// ── Build 1441 (Fund Tim, 27.12.2026, The Gold): Plus bei "Folgen mit ..." tat nichts, wenn alle Takes schon eine Folgennummer haben ──
+// Weitere Folgen von Hand, nur fuer die GVL-Karte: db.gvl1369.handF1441 {"2023|the gold|S1|F1": Takes}, 0 = nur vorgemerkt.
+// Gezaehlte Takes, Tages-Takes und Jahressumme bleiben. Ohne Takes keine Punkte. Kommt spaeter eine Dispo mit der Folge, gilt die Dispo.
+function _hf1441(g, jahr, key, sk){
+  var o=(g&&g.handF1441)||{}, vor=jahr+'|'+key+'|'+sk+'|F', R={};
+  Object.keys(o).forEach(function(x){ if(x.indexOf(vor)===0){ var n=parseInt(x.slice(vor.length)); if(n>0) R[n]=parseInt(o[x])||0; } }); return R;
+}
+function _hfDazu1441(R, g, jahr, key, sk, lf, lauf, alle){
+  var H=_hf1441(g, jahr, key, sk); R.handL=[]; R.handT=0;
+  Object.keys(H).map(Number).sort(function(a,b){ return a-b; }).forEach(function(n){
+    if(R.vListe.some(function(x){ return x.n===n; })) return;
+    var v=H[n], kk=v>0?_g1369Kat(v, lf[key+'|'+sk+'|F'+n]||lauf):null; R.handL.push({n:n, v:v, kk:kk}); if(!(v>0)) return;
+    R.handT+=v; R.vListe.push({n:n, bek:0, plus:0, v:v, kk:kk, voll:true, hand:true}); if(kk){ if(alle) R.pts+=kk.p; } });
+  if(R.handT) R.vListe.sort(function(a,b){ return a.n-b.n; });
+}
 function _gvlVerteil1384(key, sk, st, g, lauf, jahr){
   g=g||{}; var lf=_lf1417(g), nk=key+'|'+sk;
   var film=(sk==='Film'), R={film:film, vert:false, genau:false, nF:0, ziel:[], vListe:[], pts:0, ohne:0, blattT:0, belegt:false, nQ:'', hand:false, fehltNF:false};
@@ -14270,6 +14287,7 @@ function _gvlVerteil1384(key, sk, st, g, lauf, jahr){
     bk.forEach(function(n){ var kk=_g1369Kat(bek[n], lf[nk+'|F'+n]||lauf); if(kk) R.pts+=kk.p; else alle=false;
       R.vListe.push({n:n, bek:bek[n], plus:0, v:bek[n], kk:kk, voll:true}); });
     if(!alle) R.pts=0;
+    _hfDazu1441(R, g, jahr, key, sk, lf, lauf, alle);   // Build 1441
     return R;
   }
   var ev=bk.slice(); BL.forEach(function(b){ b.f.forEach(function(n){ if(n>0 && ev.indexOf(n)<0) ev.push(n); }); }); ev.sort(function(a,b){return a-b;});
@@ -14304,6 +14322,7 @@ function _gvlVerteil1384(key, sk, st, g, lauf, jahr){
   if(!alleK) R.pts=0;
   R.nF=R.vListe.length;
   var auf=R.vListe.filter(function(x){ return x.plus>0 && !x.bek; }); R.anteil=auf.length?auf[0].v:0;
+  _hfDazu1441(R, g, jahr, key, sk, lf, lauf, alleK);   // Build 1441
   return R;
 }
 function _gvlNFdef1377(st){
@@ -14316,8 +14335,58 @@ function gvl1377NF(i,sk,d){
   var k=(window._gvl1369Keys||[])[i]; if(!k) return;
   var g=_g1369(), nk=k.key+'|'+sk, P=(window._gvlProds1377||{})[k.key], st=P&&P.staffeln[sk];
   var _V=st?_gvlVerteil1384(k.key, sk, st, g, (g.lauf||{})[k.key]||0, k.jahr):null;   // Build 1384: vom angezeigten Wert aus
+  if(_V&&_V.genau){ if(d>0) hfAuf1441(i, sk, 0); else hfMinus1441(i, sk, _V); return; }   // Build 1441
   var a=(_V&&_V.hand?g.nfolgen[nk]:(_V&&_V.nF))||g.nfolgen[nk]||_gvlNFdef1377(st)||0, neu=Math.max(1, Math.min(60, a+d));
   g.nfolgen[nk]=neu; if(!g.nfolgenQ) g.nfolgenQ={}; g.nfolgenQ[nk]='hand'; save(db); rGVL();   // Build 1382: Herkunft
+}
+// Build 1441: Eingabe direkt in der Karte (Folge waehlen, Takes eintragen)
+var _HF1441=null;
+function hfAuf1441(i, sk, n){
+  var k=(window._gvl1369Keys||[])[i]; if(!k) return;
+  if(!n && _HF1441 && !_HF1441.alt && _HF1441.k===k.key && _HF1441.sk===sk){ _HF1441=null; _gvlDetRender1377(); return; }   // noch einmal Plus = wieder zu
+  var H=_hf1441(_g1369Ro(), k.jahr, k.key, sk); _HF1441={k:k.key, j:k.jahr, sk:sk, n:n||0, alt:n||0, t:n&&H[n]?String(H[n]):''}; _gvlDetRender1377();
+  var e=document.getElementById('hf1441'); if(e&&e.scrollIntoView) e.scrollIntoView({block:'nearest'});
+}
+function hfWahl1441(n){ if(!_HF1441) return; _HF1441.n=n; _gvlDetRender1377(); }
+function hfZu1441(){ _HF1441=null; _gvlDetRender1377(); }
+function hfOk1441(){
+  var F=_HF1441; if(!F) return; var g=_g1369(), P=(window._gvlProds1377||{})[F.k], st=P&&P.staffeln[F.sk], n=parseInt(F.n)||0, N=_staffelN1429(F.k, F.sk)||0;
+  if(!n){ showToast('Bitte zuerst die Folge wählen'); return; }
+  if(n>99 || (N && n>N)){ showToast(N?'Die Staffel hat nur '+N+' Folgen':'Bitte eine Folge von 1 bis 99'); return; }
+  if(st && Object.keys(st.folgen).some(function(x){ return x!=='F?' && x!=='Film' && (parseInt(st.folgen[x].folge)||0)===n; })){ showToast('Folge '+n+' steht schon auf deiner Dispo'); return; }
+  var t=String(F.t||'').trim(), v=t?parseInt(t,10):0; if(t && (!/^\d{1,3}$/.test(t))){ showToast('Takes bitte als Zahl'); return; }
+  if(!g.handF1441) g.handF1441={}; g.handF1441[F.j+'|'+F.k+'|'+F.sk+'|F'+n]=v; _HF1441=null; save(db); rGVL();
+}
+function hfWeg1441(j, key, sk, n, frage){
+  var g=_g1369(), x=j+'|'+key+'|'+sk+'|F'+n, v=(g.handF1441||{})[x]; if(v==null) return;
+  if(frage && v>0 && !confirm('Folge '+n+' mit '+v+' Takes von Hand entfernen?')) return;
+  delete g.handF1441[x]; _HF1441=null; save(db); rGVL();
+}
+function hfMinus1441(i, sk, V){
+  var k=(window._gvl1369Keys||[])[i], L=V.handL||[]; if(!k) return;
+  if(!L.length){ showToast(V.nF===1?'Diese Folge steht auf deiner Dispo und bleibt':'Diese Folgen stehen auf deinen Dispos und bleiben'); return; }
+  hfWeg1441(k.jahr, k.key, sk, L[L.length-1].n, true);
+}
+function _hfHtml1441(i, k, sk, st, V, rolle){
+  var F=_HF1441; if(!F || F.k!==k.key || F.sk!==sk || F.j!==k.jahr) return '';
+  var N=_staffelN1429(k.key, sk)||0, da={}, wer=esc(String(rolle||'').split(/[,(]/)[0].trim()||'deiner Rolle'); (V.vListe||[]).concat(V.handL||[]).forEach(function(x){ da[x.n]=1; });
+  Object.keys(st.folgen).forEach(function(x){ var n=parseInt(st.folgen[x].folge)||0; if(n>0) da[n]=1; });
+  var frei=[]; for(var q=1;q<=N;q++) if(!da[q]) frei.push(q);
+  var feld='width:100%;box-sizing:border-box;min-height:44px;border:1px solid var(--hair);border-radius:10px;background:var(--paper);color:var(--ink);font-size:16px;padding:0 12px;font-family:var(--sans)', wahl='';
+  if(!F.alt){
+    if(N && !frei.length) return '<div id="hf1441" style="margin-top:10px;padding:14px;border:1px solid var(--hair);border-radius:12px;font-size:13px;line-height:1.5;color:var(--ink2)">Alle '+N+' Folgen der Staffel sind schon da.<button onclick="hfZu1441()" style="display:block;min-height:44px;border:0;background:none;padding:0;font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;font-family:var(--sans)">Schließen</button></div>';
+    wahl=N && N<=30 ? '<div style="font-size:12px;color:var(--ink2);margin-top:10px">Welche Folge?</div><div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:6px">'+frei.map(function(n){ var an=F.n===n;
+        return '<button aria-pressed="'+an+'" onclick="hfWahl1441('+n+')" style="min-height:44px;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;font-family:var(--sans);'+(an?'border:0;background:var(--accent);color:var(--paper2)':'border:1px solid var(--hair);background:var(--paper);color:var(--ink)')+'">'+n+'</button>'; }).join('')+'</div>'
+      : '<label style="display:block;font-size:12px;color:var(--ink2);margin-top:10px">Folgennummer<input inputmode="numeric" maxlength="2" value="'+(F.n||'')+'" oninput="_HF1441.n=parseInt(this.value)||0" style="'+feld+';margin-top:6px"></label>';
+  }
+  return '<div id="hf1441" style="margin-top:10px;padding:14px;border:1px solid var(--hair);border-radius:12px">'
+    +'<div style="font-size:14px;font-weight:600;color:var(--ink)">'+(F.alt?'Folge '+F.alt+', von Hand':'Weitere Folge mit '+wer)+'</div>'+wahl
+    +'<label style="display:block;font-size:12px;color:var(--ink2);margin-top:12px">Takes, die du dort gesprochen hast<input id="hf1441t" inputmode="numeric" maxlength="3" placeholder="leer = nur vormerken" value="'+esc(String(F.t||''))+'" oninput="_HF1441.t=this.value" style="'+feld+';margin-top:6px"></label>'
+    +'<div style="font-size:12px;line-height:1.5;color:var(--ink3);margin-top:6px">Ohne Takes gibt es keine Punkte. Melde nur Folgen, in denen du wirklich gesprochen hast.</div>'
+    +'<div style="display:flex;gap:8px;margin-top:10px"><button onclick="hfOk1441()" style="flex:1;min-height:44px;border:0;border-radius:10px;background:var(--accent);color:var(--paper2);font-size:14px;font-weight:600;cursor:pointer;font-family:var(--sans)">'+(F.alt?'Speichern':'Hinzufügen')+'</button>'
+    +'<button onclick="hfZu1441()" style="flex:1;min-height:44px;border:1px solid var(--hair);border-radius:10px;background:none;color:var(--ink);font-size:14px;font-weight:600;cursor:pointer;font-family:var(--sans)">Abbrechen</button></div>'
+    +(F.alt?'<div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px"><button onclick="gvl1377LaufFolge('+i+',\''+sk+'\',\'F'+F.alt+'\')" style="min-height:44px;border:0;background:none;padding:0;font-size:13px;font-weight:600;color:var(--accent);cursor:pointer;font-family:var(--sans)">Laufzeit dieser Folge</button>'
+      +'<button onclick="var F=_HF1441;hfWeg1441(F.j,F.k,F.sk,F.alt,true)" style="min-height:44px;border:0;background:none;padding:0;font-size:13px;font-weight:600;color:var(--orange);cursor:pointer;font-family:var(--sans)">Folge entfernen</button></div>':'')+'</div>';
 }
 function gvlTitelOk1381(i){
   var k=(window._gvl1369Keys||[])[i]; if(!k) return; var g=_g1369(), v=(g.titelVorschlag||{})[k.key]; if(!v) return;
@@ -14375,7 +14444,7 @@ function _vglHtml1419(key, sk, V, lf, lauf){
     +'<tr>'+th('Folge','Laufzeit',false)+th(gez?'Je Folge':'Je Folge','so eintragen',ah)+th('Durchschnitt','nur Vergleich',bh)+'</tr>'
     +D.z.map(function(x){ return '<tr><td style="padding:8px 6px;border-top:1px solid var(--hair);vertical-align:top"><div style="font-size:14px;color:var(--ink)">F '+x.n+'</div><div style="font-size:11px;color:var(--ink3);margin-top:1px">'+x.min+' Min.</div></td>'+zelle(x.a,x.ka,x.ref,ah)+zelle(x.b,x.kb,x.ref,bh)+'</tr>'; }).join('')
     +'<tr><td style="padding:10px 6px;border-top:1px solid var(--ink3);font-size:12px;color:var(--ink2);vertical-align:top">Summe</td>'+summe(D.a,ah)+summe(D.b,bh)+'</tr></table>'
-    +'<div style="font-size:12px;color:var(--ink2);line-height:1.5;margin-top:8px">'+(gez?'Die Takes je Folge stehen auf der Dispo. Deshalb die linke Spalte eintragen, auch wenn der Schnitt mehr ergäbe.':'Die linke Spalte passt zu den Dispos: Gezähltes bleibt, nur der Rest ist verteilt. Deshalb die linke Spalte eintragen.')+'</div></div>';
+    +'<div style="font-size:12px;color:var(--ink2);line-height:1.5;margin-top:8px">'+(gez?V.handT?'Die Takes je Folge stehen auf der Dispo oder sind von dir eingetragen. Deshalb die linke Spalte eintragen, auch wenn der Schnitt mehr ergäbe.':'Die Takes je Folge stehen auf der Dispo. Deshalb die linke Spalte eintragen, auch wenn der Schnitt mehr ergäbe.':'Die linke Spalte passt zu den Dispos: Gezähltes bleibt, nur der Rest ist verteilt. Deshalb die linke Spalte eintragen.')+'</div></div>';
 }
 // ── Build 1433 (Tim 26.12.2026): Dispo aus der GVL-Karte ansehen ───────────────────────────────────
 // Tim: "Gibt es eine Moeglichkeit, hier einfach auf Dispo zu klicken und dann zur Dispo zu gelangen?"
@@ -14630,30 +14699,36 @@ function _gvlDetRender1377(){
     var nF=V.nF, genau=V.genau, vert=V.vert, vListe=V.vListe, pts=V.pts, anteil=V.anteil||0, nAntA=V.nF;
     var avg=nF?Math.round(st.takes_summe/nF):0, kat=film?V.kat:null, geschaetzt=false;
     var _nq=V.nQ, recherchiert=!V.belegt && !V.hand && (_nq==='import'||_nq==='ki');
+    var _hL=V.handL||[], _hMit=_hL.filter(function(x){ return x.v>0; }).length;   // Build 1441
     var kopf='<div style="font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)">'+(film?'Film':sk==='S0'?'Ohne Staffel':'Staffel '+st.staffel+(function(n){ return n?' · '+n+(n===1?' Folge':' Folgen'):' · Folgenzahl nicht geprüft'; })(_staffelN1429(k.key, sk)))+'</div>'   // Build 1429: vorher "in ARTSYS eintragen", steht jetzt in der Zeile darunter
       +'<div style="display:flex;align-items:baseline;gap:8px;margin-top:8px">'
-      +'<div style="'+serif+';font-size:40px;line-height:1;color:var(--accent)">'+(film||genau?_gvlFmt1377(st.takes_summe):(nF?_gvlFmt1377(avg):'–'))+'</div>'
-      +'<div style="font-size:14px;color:var(--ink2)">'+(film?'Takes':genau?'Takes in '+fks.length+(fks.length===1?' Folge':' Folgen')+', je Folge wie unten':vert?'Takes je Folge im Schnitt':'Takes je Folge')+'</div>'
+      +'<div style="'+serif+';font-size:40px;line-height:1;color:var(--accent)">'+(film||genau?_gvlFmt1377(st.takes_summe+(V.handT||0)):(nF?_gvlFmt1377(avg):'–'))+'</div>'
+      +'<div style="font-size:14px;color:var(--ink2)">'+(film?'Takes':genau?'Takes in '+(fks.length+_hMit)+(fks.length+_hMit===1?' Folge':' Folgen')+', je Folge wie unten':vert?'Takes je Folge im Schnitt':'Takes je Folge')+'</div>'
       +(kat?'<div style="margin-left:auto;'+serif+';font-size:18px;color:var(--accent);border:1px solid var(--accent2);border-radius:8px;min-width:34px;height:34px;padding:0 4px;box-sizing:border-box;display:flex;align-items:center;justify-content:center">'+(kat.k==='P'?'3 P':kat.k)+'</div>':'')
       +'</div>'
-      +(vert?'<div style="font-size:12px;color:var(--ink2);margin-top:6px;line-height:1.5">So in ARTSYS eintragen: je Folge der Wert unten'+(pts?' · ≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):(lauf?'':' · Laufzeit fehlt für die Kategorie'))+'</div>':'')
-      +(vert?'':'<div style="font-size:12px;color:var(--ink3);margin-top:6px">'+(film||genau||nF?'In ARTSYS eintragen · ':'')+(genau?'Alle Takes haben eine Folgennummer, nichts zu verteilen.'+(pts?' · ≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):''):(film?'':_gvlFmt1377(st.takes_summe)+' Takes ÷ '+(nF||'?')+' Folgen')+(kat?(film?'':' · ')+'≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):(lauf?'':(film?'':' · ')+'Laufzeit fehlt für die Kategorie')))+'</div>');
+      +((genau||vert)&&pts?'<div data-pkt1441 style="font-size:17px;font-weight:600;color:var(--ink);margin-top:8px">≈ '+_pkt1419(pts)+'</div>':'')   // Build 1441: Punkte gut sichtbar statt in der grauen Zeile
+      +(V.handT?'<div style="font-size:12px;color:var(--ink2);margin-top:4px;line-height:1.5">'+_gvlFmt1377(st.takes_summe)+' Takes laut Dispo, '+_gvlFmt1377(V.handT)+' von dir ergänzt. Deine Tages-Takes bleiben gleich.</div>':'')
+      +(vert?'<div style="font-size:12px;color:var(--ink2);margin-top:6px;line-height:1.5">So in ARTSYS eintragen: je Folge der Wert unten'+(pts||lauf?'':' · Laufzeit fehlt für die Kategorie')+'</div>':'')
+      +(vert?'':'<div style="font-size:12px;color:var(--ink3);margin-top:6px">'+(film||genau||nF?'In ARTSYS eintragen · ':'')+(genau?'Alle Takes haben eine Folgennummer, nichts zu verteilen.':(film?'':_gvlFmt1377(st.takes_summe)+' Takes ÷ '+(nF||'?')+' Folgen')+(kat?(film?'':' · ')+'≈ '+String(pts).replace('.',',')+(pts===1?' Punkt':' Punkte'):(lauf?'':(film?'':' · ')+'Laufzeit fehlt für die Kategorie')))+'</div>');
     var _gz=_gvlGrenzen1388(lauf), _stf=function(m){ return m<40?0:m<=50?1:m<=65?2:m<=84?3:m<=105?4:5; }, _eig=Object.keys(lf).some(function(x){ return x.indexOf(k.key+'|'+sk+'|')===0 && _stf(lf[x])!==_stf(lauf); });   // nur wenn eine Folge in einer anderen Stufe liegt   // Build 1388
     kopf+=(_gz?'<div style="font-size:12px;color:var(--ink2);margin-top:6px;line-height:1.5">'+_gz+(_eig?' Folgen mit eigener Laufzeit können andere Grenzen haben.':'')+'</div>':'');
     var stp='<div style="display:flex;gap:8px;margin-top:14px">'
       +stepper('Laufzeit', lauf?lauf+' Min.':'–', 'gvl1377Lauf('+i+',-5)', 'gvl1377Lauf('+i+',5)', 'gvl1369Lauf('+i+')')
-      +(film?'':stepper('Folgen mit '+(esc(String(p.rolle||'Rolle').split(/[,(]/)[0].trim())||'Rolle'), nF||'–', 'gvl1377NF('+i+',\''+sk+'\',-1)', 'gvl1377NF('+i+',\''+sk+'\',1)', 'gvl1369NFolgen('+i+',\''+sk+'\')'))
-      +'</div>';
-    var chips=film?'':'<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:14px">'+(vert?vListe.map(function(x){   // Build 1382
+      +(film?'':stepper('Folgen mit '+(esc(String(p.rolle||'Rolle').split(/[,(]/)[0].trim())||'Rolle'), (nF+_hL.length)||'–', 'gvl1377NF('+i+',\''+sk+'\',-1)', 'gvl1377NF('+i+',\''+sk+'\',1)', 'gvl1369NFolgen('+i+',\''+sk+'\')'))
+      +'</div>'+(film?'':_hfHtml1441(i, k, sk, st, V, p.rolle));   // Build 1441
+    var hZelle=function(x){ return '<button aria-label="Folge '+x.n+', von Hand, ändern" onclick="hfAuf1441('+i+',\''+sk+'\','+x.n+')" style="border:1px dashed var(--ink3);background:var(--paper);border-radius:10px;padding:8px 4px;text-align:center;cursor:pointer;font-family:var(--sans);color:var(--ink)">'
+        +'<div style="font-size:11px;color:var(--ink3)">F '+x.n+(lf[k.key+'|'+sk+'|F'+x.n]?' · '+lf[k.key+'|'+sk+'|F'+x.n]+'′':'')+'</div><div style="'+serif+';font-size:18px;margin-top:2px">'+(x.v>0?_gvlFmt1377(x.v):'–')+'</div>'
+        +'<div style="font-size:10px;color:var(--ink3)">'+(x.v>0?'von Hand':'keine Takes auf der Dispo')+'</div>'+kz(x.kk)+'</button>'; };
+    var chips=film?'':'<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:14px">'+(vert?vListe.filter(function(x){ return !x.hand; }).map(function(x){   // Build 1382
       var eig=lf[k.key+'|'+sk+'|F'+x.n];
       return '<button onclick="gvl1377LaufFolge('+i+',\''+sk+'\',\'F'+x.n+'\')" style="border:1px solid var(--hair);background:var(--paper);border-radius:10px;padding:8px 4px;text-align:center;cursor:pointer;font-family:var(--sans);color:var(--ink)">'
         +'<div style="font-size:11px;color:var(--ink3)">F '+x.n+(eig?' · '+eig+'′':'')+'</div><div style="'+serif+';font-size:18px;margin-top:2px">'+_gvlFmt1377(x.v)+'</div>'
         +'<div style="font-size:10px;color:var(--ink3)">'+(x.voll?'gezählt':x.bek?'gezählt '+_gvlFmt1377(x.bek):'aufgefüllt')+'</div>'+kz(x.kk)+'</button>';
-    }):fks.map(function(fk){
+    }).concat(_hL.map(hZelle)):fks.map(function(fk){
       var f=st.folgen[fk], eig=lf[k.key+'|'+sk+'|'+fk], kk=_g1369Kat(f.takes, eig||lauf);
       return '<button onclick="gvl1377LaufFolge('+i+',\''+sk+'\',\''+fk+'\')" style="border:1px solid var(--hair);background:var(--paper);border-radius:10px;padding:8px 4px;text-align:center;cursor:pointer;font-family:var(--sans);color:var(--ink)">'
         +'<div style="font-size:11px;color:var(--ink3)">F '+f.folge+(eig?' · '+eig+'′':'')+'</div><div style="'+serif+';font-size:18px;margin-top:2px">'+_gvlFmt1377(f.takes)+'</div>'+kz(kk)+'</button>';
-    })).join('')+'</div>'
+    }).map(function(h,q){ return [st.folgen[fks[q]].folge, h]; }).concat(_hL.map(function(x){ return [x.n, hZelle(x)]; })).sort(function(a,b){ return a[0]-b[0]; }).map(function(x){ return x[1]; })).join('')+'</div>'
       +(V.blattT?'<div style="margin-top:10px;font-size:12px;line-height:1.5;color:var(--ink2)">'+_gvlFmt1377(V.blattT)+' Takes aus Sessions mit Folgen im Dispo-Kopf gehen nur auf diese Folgen.</div>':'')   // Build 1384
       +(ohne&&vert?'<div style="margin-top:'+(V.blattT?'4':'10')+'px;font-size:12px;line-height:1.5;color:var(--ink2)">'+_gvlFmt1377(ohne)+' Takes ohne Folgennummer '+(nAntA===1?'gehen auf diese Folge':'füllen die '+nAntA+' Folgen'+(p.rolle?' mit '+esc(String(p.rolle).split(/[,(]/)[0].trim()):'')+' auf ein gleiches Niveau auf; keine Folge liegt unter ihren gezählten Takes')+', die Summe bleibt '+_gvlFmt1377(st.takes_summe)+'.</div>':'')
       +_figurHtml1422(i, k.key, sk)   // Build 1422
@@ -14661,7 +14736,7 @@ function _gvlDetRender1377(){
       +(V.fehltNF?'<div style="margin-top:10px;font-size:12px;color:var(--orange)">'+_gvlFmt1377(ohne+V.blattT)+' Takes ohne Folgennummer. Trag oben ein, in wie vielen Folgen du dabei warst.</div>':'')
       +(geschaetzt?'<div style="margin-top:6px;font-size:12px;color:var(--orange)">Folgenzahl aus den Dispos angenommen ('+nF+'). Bitte prüfen und oben anpassen.</div>':'')
       +(recherchiert?'<div style="margin-top:6px;font-size:12px;color:var(--ink3)">Folgenzahl recherchiert ('+nF+(_nq==='ki'?', KI':'')+'). Oben änderbar.</div>':'')
-      +(fks.length?'<div style="margin-top:6px;font-size:11px;color:var(--ink3)">Folge antippen, um ihre Laufzeit einzeln einzutragen (Special).</div>':'')
+      +(fks.length?'<div style="margin-top:6px;font-size:11px;color:var(--ink3)">Folge antippen, um ihre Laufzeit einzeln einzutragen (Special).'+(_hL.length?' Gestrichelte Folgen hast du selbst ergänzt, antippen zum Ändern.':'')+'</div>':'')
       +_vglHtml1419(k.key, sk, V, lf, lauf);   // Build 1419
     // Build 1389: Staffel ueber mehrere Jahre? Nur Hinweis.
     var _mjHtml='';
@@ -14677,7 +14752,7 @@ function _gvlDetRender1377(){
     var _LQ=(g.laufQuelle||{})[k.key], _qHtml='';
     if(_LQ){ var _dom=''; try{ _dom=_LQ.quelle?new URL(String(_LQ.quelle).split(/\s|;/)[0]).hostname.replace(/^www\./,''):''; }catch(e){ _dom=''; }
       var _st=function(m){ return m<40?0:m<=50?1:m<=65?2:m<=84?3:m<=105?4:5; };
-      var _fehl=film?0:(vert?vListe:fks.map(function(fk){ return {n:st.folgen[fk].folge}; })).filter(function(x){ return !lf[k.key+'|'+sk+'|F'+x.n]; }).length;
+      var _fehl=film?0:(vert||V.handT?vListe:fks.map(function(fk){ return {n:st.folgen[fk].folge}; })).filter(function(x){ return !lf[k.key+'|'+sk+'|F'+x.n]; }).length;
       var _grenz=_LQ.von!=null && _LQ.bis!=null && _st(_LQ.von)!==_st(_LQ.bis) && _fehl>0;
       _qHtml='<div style="margin-top:10px;font-size:11px;color:var(--ink3);line-height:1.5">Laufzeit'+(_dom?' laut '+esc(_dom):'')+(_LQ.von!=null&&_LQ.bis!=null?(_LQ.von===_LQ.bis?' · '+_LQ.von+' Min.':' · Spanne '+_LQ.von+'–'+_LQ.bis+' Min.'):'')+(_LQ.note?' · '+esc(_LQ.note):'')+'</div>'
         +(_grenz?'<div style="margin-top:6px;font-size:12px;color:var(--orange);line-height:1.5">Grenzfall: Die Folgen liegen zwischen '+_LQ.von+' und '+_LQ.bis+' Minuten, über einer Kategoriegrenze. Für '+_fehl+(_fehl===1?' Folge fehlt':' Folgen fehlen')+' die genaue Minutenzahl. Folge antippen und Minuten aus der Streaming-App eintragen.</div>':'');
@@ -15149,7 +15224,7 @@ function _suchEintrag1439(year, k, p, tv){
   var g=_g1369Ro(), T=[], de=_titDe1434(k), or=_titOr1435(k);
   Object.keys(p.staffeln).sort().forEach(function(sk){ var S=p.staffeln[sk], V=_gvlVerteil1384(k, sk, S, g, (g.lauf||{})[k]||0, year), film=sk==='Film', f, gesch=false;
     if(film) f=[S.takes_summe+' Takes'];
-    else if(V.vListe.length) f=V.vListe.map(function(x){ if(x.plus>0) gesch=true; return 'Folge '+x.n+': '+x.v+(x.plus>0?(x.bek?' (teils geschätzt)':' (geschätzt)'):''); });
+    else if(V.vListe.length) f=V.vListe.map(function(x){ if(x.plus>0) gesch=true; return 'Folge '+x.n+': '+x.v+(x.plus>0?(x.bek?' (teils geschätzt)':' (geschätzt)'):x.hand?' (von Hand)':''); });
     else f=[S.takes_summe+' Takes, Folgen unbekannt'];
     var frist=_tvFrist1414(_tvVon1414(k, sk));
     T.push({h:(film?'Film':sk==='S0'?'Ohne Staffel':'Staffel '+S.staffel)+(_stSt1421(year,k,sk)?' (gemeldet)':'')+(frist && Object.keys(p.staffeln).length>1?', bis 31.12.'+frist.jahr:''), f:f, n:S.verschoben1417||''}); });
@@ -34631,9 +34706,10 @@ function _nachgagen1426(jahr){
   return L.filter(function(x){ return x && String(x.jahr)===String(jahr) && parseFloat(x.netto) && !(x.gruppe==='gvl' && da[_belegNr1426(x.beleg)]); });
 }
 function _nvTeile1364(jahr){
-  var T={gvl:0,stream:0,werbung:0,sonst:0,summe:0,streamNamen:{}};
+  var T={gvl:0,stream:0,werbung:0,sonst:0,summe:0,streamNamen:{},gvlKonto:0,gvlKontoOk:true};
   _nachgagen1426(jahr).forEach(function(x){ if(x.gruppe==='gage') return;   // Build 1427: Gage ohne Kalendertermin zaehlt zum Jahr, nicht in den Ring
     var v=parseFloat(x.netto)||0, g=T[x.gruppe]!=null&&x.gruppe!=='summe'&&x.gruppe!=='streamNamen'?x.gruppe:'sonst';   // Build 1426
+    if(g==='gvl'){ var ko=parseFloat(x.ausgezahlt); if(isNaN(ko)) T.gvlKontoOk=false; else T.gvlKonto+=ko; }   // Build 1442
     T[g]+=v; T.summe+=v; if(g==='stream') T.streamNamen[String(x.name||'').split(/[ ,]/)[0]]=1; });
   if(typeof dbv2==='undefined'||!dbv2||!dbv2.abrechnungen) return T;
   var verkn={}; (dbv2.abrechnung_termin_links||[]).forEach(function(l){ verkn[l.abrechnung_id]=1; });
@@ -34645,7 +34721,10 @@ function _nvTeile1364(jahr){
     var netto=(basis>0||basis<0)?basis:(a.ust_satz>0?b/(1+parseFloat(a.ust_satz)):b);
     if(!netto) return;
     var n=String((abr[a.abrechner_id]||{}).name||'');
-    if(/^gvl/i.test(n)) T.gvl+=netto;
+    if(/^gvl/i.test(n)){ T.gvl+=netto;
+      // Build 1442 (Tim 31.12.2026): Einnahme ist der Betrag vor GVL-Kosten (Vorgabe Steuerberatung), auf dem Konto kommt ein anderer an. Nur Anzeige, nur bezahlte Belege.
+      if(a.zahlungs_datum||a.zahlungsgruppe_id){ var ko=parseFloat(a.auszahlung); if(isNaN(ko)) T.gvlKontoOk=false; else T.gvlKonto+=ko; }
+    }
     else if(/netflix|amazon|prime video|disney|apple|paramount|\bsky\b|warner|\bhbo\b|joyn|rtl\+/i.test(n)){ T.stream+=netto; T.streamNamen[n.split(/[ ,]/)[0]]=1; }
     else if(String(a.klasse)==='3') T.werbung+=netto;
     else T.sonst+=netto;
@@ -34670,6 +34749,9 @@ function _nvKreis1364(jahr){
     leg+='<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:7px">'
       +'<div style="display:flex;align-items:center;gap:6px;font-size:12px"><div style="width:10px;height:10px;border-radius:50%;background:'+x[1]+(x[0]==='sonst'?';border:1px solid var(--ink3)':'')+'"></div>'+x[2]+'</div>'
       +'<div style="font-size:12px;font-weight:700;color:var(--ink2)">'+Math.round(v).toLocaleString('de-DE')+' €</div></div>';
+    // Build 1442: fehlt bei einem Beleg der Auszahlungsbetrag, bleibt die Zeile weg statt eine zu kleine Summe zu zeigen
+    if(x[0]==='gvl' && T.gvlKontoOk && T.gvlKonto>0 && Math.abs(T.gvlKonto-T.gvl)>=1)
+      leg+='<div data-gvlkonto1442 style="display:flex;justify-content:space-between;align-items:baseline;margin:-4px 0 8px;padding-left:16px;font-size:11px;color:var(--ink3)"><div>auf dem Konto</div><div>'+Math.round(T.gvlKonto).toLocaleString('de-DE')+' €</div></div>';
   });
   var k=Math.round(T.summe).toLocaleString('de-DE');
   return '<div style="padding:12px 16px;border-top:1px solid var(--cream2)">'
