@@ -5896,7 +5896,8 @@ window._BETA_TESTER = (function(){
   // Build 1446: Neue Dispo behaelt ihr Foto auch beim normalen Weg ueber "Aenderungen speichern" (1445 tat es nur beim Bestaetigen ueber die Belegliste).
   // Build 1447: Grossansicht mit "Original" (Dateiname fuer die Dateien-App) und "Teilen" (Kopie an Mail anhaengen).
   // Build 1448: Abrechnungen als Vorschau in der Ampel. PDFs einmal einlesen, die App zeigt die Seite des Termins. Neue Abrechnungen bleiben von selbst.
-  if(elH) elH.textContent = '1448';
+  // Build 1449: Ganzen Ordner einlesen direkt am Termin, Fortschritt sichtbar.
+  if(elH) elH.textContent = '1449';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -14640,13 +14641,16 @@ function _fAuf1433(j){
   ov.innerHTML='<div style="background:var(--paper);border-radius:20px 20px 0 0;padding:20px 20px calc(24px + env(safe-area-inset-bottom));width:100%;max-width:480px;box-sizing:border-box">'
     +'<div style="font-family:var(--serif);font-size:20px;color:var(--ink)">'+fd(b.t.datum)+(b.pdf?'':' · noch kein Foto')+'</div>'
     +'<div style="font-size:13px;color:var(--ink2);line-height:1.5;margin:6px 0 8px">'+(b.pdf?'Dieser Beleg ist ein PDF und liegt in der Dateien-App: '+esc(b.name)+_pGrund1448(b):b.name?'Der Beleg heißt '+esc(b.name)+'.':'An diesem Termin hängt kein Beleg.')+'</div>'
-    +(b.datei?'<button id="f1433-dat" style="'+kn+'border:0;background:var(--accent);color:var(--paper2)">In der Dateien-App suchen</button>':'')
+    // Build 1449 (Tim 01.01.2027: "den Ordner auswaehlen, in dem das Foto ist"): ganzer Ordner zuerst, in der Dateien-Auswahl fehlt "Alle auswaehlen"
+    +('webkitdirectory' in document.createElement('input')?'<label style="'+kn+'border:0;background:var(--accent);color:var(--paper2)">Ganzen Ordner einlesen<input id="f1449-ordner" type="file" multiple webkitdirectory style="display:none"></label>'
+      +'<div style="font-size:12px;color:var(--ink3);line-height:1.5;text-align:center;margin:6px 8px 4px">'+(b.p?'Ordner „Gagenabrechnungen“':'Ordner „Dispofotos“')+' öffnen, dann oben rechts bestätigen. Gilt für alle Termine auf einmal.</div>':'')
+    +(b.datei?'<button id="f1433-dat" style="'+kn+'border:1px solid var(--hair);background:var(--paper2);color:var(--ink)">In der Dateien-App suchen</button>':'')
     +(b.p?'':'<label style="'+kn+'border:1px solid var(--hair);background:var(--paper2);color:var(--ink)">Foto dafür auswählen<input id="f1433-ein" type="file" accept="image/*" style="display:none"></label>')
-    +'<label style="'+kn+'border:1px solid var(--hair);background:var(--paper2);color:var(--ink)">'+(b.p?'PDFs einlesen':'Viele Fotos oder ZIP einlesen')+'<input id="f1445-alle" type="file" multiple accept="'+(b.p?'.pdf,application/pdf,':'image/*,')+'.zip,application/zip,application/x-zip-compressed" style="display:none"></label>'   // Build 1445
+    +'<label style="'+kn+'border:1px solid var(--hair);background:var(--paper2);color:var(--ink)">'+(b.p?'Einzelne PDFs oder ZIP':'Einzelne Fotos oder ZIP')+'<input id="f1445-alle" type="file" multiple accept="'+(b.p?'.pdf,application/pdf,':'image/*,')+'.zip,application/zip,application/x-zip-compressed" style="display:none"></label>'   // Build 1445
     +'<button id="f1433-ab" style="'+kn+'border:0;background:none;color:var(--ink2)">Schließen</button></div>';
   ov.onclick=function(e){ if(e.target===ov) ov.remove(); }; document.body.appendChild(ov);
   document.getElementById('f1433-ab').onclick=function(){ ov.remove(); };
-  document.getElementById('f1445-alle').onchange=function(){ showToast('Fotos werden gelesen …'); _fEinlesen1433(this); ov.remove(); };   // Build 1445
+  [].forEach.call(ov.querySelectorAll('#f1445-alle,#f1449-ordner'),function(x){ x.onchange=function(){ _fEinlesen1433(this); ov.remove(); }; });   // Build 1445
   var dt=document.getElementById('f1433-dat'); if(dt) dt.onclick=function(){ ov.remove(); var x=document.createElement('div'); x.setAttribute('data-namen',b.name); x.setAttribute('data-label',b.art); showDateinamen(x); };
   if(document.getElementById('f1433-ein')) document.getElementById('f1433-ein').onchange=function(){ var f=this.files[0]; ov.remove(); if(!f) return;
     // von Hand gewaehlt: haengt am Termin, nicht am Dateinamen
@@ -14900,7 +14904,11 @@ function _fZipTeil1433(f,e){
 }
 function _fEinlesen1433(inp){
   var F=Array.from(inp.files||[]); inp.value=''; if(!F.length||_F1433.laeuft) return; _F1433.laeuft=true;
-  var K=_fNebenKeys1433(), st=function(t){ var e=document.getElementById('f1433-stand'); if(e) e.textContent=t; }, neu=0, neuP=0, da=0, fremd=0, fehl=0, voll=false, J=[];
+  var K=_fNebenKeys1433(), st=function(t, aus){ var e=document.getElementById('f1433-stand'); if(e) e.textContent=t;
+    // Build 1449: Fortschritt auch sehen, wenn die Belegliste der GVL nicht offen ist
+    var l=document.getElementById('f1449-lauf'); if(aus||e){ if(l) l.remove(); return; }
+    if(!l){ l=document.createElement('div'); l.id='f1449-lauf'; l.setAttribute('role','status'); l.style.cssText='position:fixed;left:16px;right:16px;bottom:calc(96px + env(safe-area-inset-bottom));z-index:600;background:var(--ink);color:var(--paper2);border-radius:14px;padding:14px 16px;font-size:13px;line-height:1.5;text-align:center;pointer-events:none'; document.body.appendChild(l); }
+    l.textContent=t+' App bitte offen lassen.'; }, neu=0, neuP=0, da=0, fremd=0, fehl=0, voll=false, J=[];
   var bild=/\.(jpe?g|heic|heif|png|webp)$/i;
   // Name -> Schluessel. Fertiges Paket: Ordner "2023" und "ABR-" im Namen sagen alles. Sonst entscheiden Ordnername und Aufnahmejahr.
   function finde(pfad, hol){
@@ -14917,15 +14925,15 @@ function _fEinlesen1433(inp){
         return _fTx1433('readwrite',function(s){ return s.put(r,key); }).then(function(ok){ if(ok===null){ voll=true; return; } _F1433.da[key]=1; neu++; }); }); }).catch(function(e){ console.warn('[1433]',pfad,e); fehl++; });
   }
   function pdfEin(pfad, hol){ return hol().then(function(bl){ return bl?_pEinlesen1448(pfad,bl):'fehl'; }).then(function(w){ if(w==='neu') neuP++; else if(w==='da') da++; else if(w==='voll') voll=true; else if(w==='fehl') fehl++; else fremd++; }).catch(function(e){ console.warn('[1448]',pfad,e); fehl++; }); }
-  st('Fotos werden gelesen …');
+  st('Dateien werden gelesen …');
   _fDa1433().then(function(){ return F.reduce(function(p,f){ return p.then(function(){
       if(/\.zip$/i.test(f.name)||/zip/.test(f.type)) return _fZip1433(f).then(function(L){ L.forEach(function(e){ if(/\.pdf$/i.test(e.name) && !/__MACOSX|(^|\/)\./.test(e.name)) J.push([e.name,function(){ return _fZipTeil1433(f,e); },false,true]); if(bild.test(e.name) && !/__MACOSX|(^|\/)\./.test(e.name)) J.push([e.name,function(){ return _fZipTeil1433(f,e); },/(^|\/)synchron-fotos-20\d\d\//.test(e.name)&&e.art===0]); }); },function(){ fehl++; });
       if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){ J.push([f.name,function(){ return Promise.resolve(f); },false,true]); return; }   // Build 1448
       if(bild.test(f.name)||/^image\//.test(f.type)) J.push([f.webkitRelativePath||f.name,function(){ return Promise.resolve(f); },false]); }); },Promise.resolve()); })
   .then(function(){ if(J.length && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function(){});
-    var q=0; return new Promise(function(res){ (function weiter(){ if(q>=J.length||voll){ res(); return; } var x=J[q++]; if(q%5===1) st('Foto '+q+' von '+J.length+' …'); (x[3]?pdfEin(x[0],x[1]):eins(x[0],x[1],x[2])).then(weiter); })(); }); })
+    var q=0; return new Promise(function(res){ (function weiter(){ if(q>=J.length||voll){ res(); return; } var x=J[q++]; if(q%5===1) st('Datei '+q+' von '+J.length+' …'); (x[3]?pdfEin(x[0],x[1]):eins(x[0],x[1],x[2])).then(weiter); })(); }); })
   .then(function(){ _F1433.laeuft=false; var t=[]; if(neu) t.push(neu+(neu===1?' Foto':' Fotos')+' eingelesen'); if(neuP) t.push(neuP+(neuP===1?' PDF':' PDFs')+' eingelesen'); if(da) t.push(da+' schon da'); if(fremd) t.push(fremd+' ohne passenden Termin'); if(fehl) t.push(fehl+' nicht lesbar'); if(voll) t.push('Speicher voll, abgebrochen');
-    _fNeu1445(); st(t.join(' · ')||'Keine Fotos in der Auswahl.'); showToast((neu||neuP||da)&&!voll?'✓ '+(neu||neuP?[neu?neu+(neu===1?' Foto':' Fotos'):'',neuP?neuP+(neuP===1?' PDF':' PDFs'):''].filter(Boolean).join(' und ')+' eingelesen':'Alles schon da')+(fremd?' · '+fremd+' ohne passenden Termin':''):'⚠ '+(t[0]||'Keine Fotos gefunden')); });
+    _fNeu1445(); st(t.join(' · ')||'Keine Fotos in der Auswahl.', true); showToast((neu||neuP||da)&&!voll?'✓ '+(neu||neuP?[neu?neu+(neu===1?' Foto':' Fotos'):'',neuP?neuP+(neuP===1?' PDF':' PDFs'):''].filter(Boolean).join(' und ')+' eingelesen':'Alles schon da')+(fremd?' · '+fremd+' ohne passenden Termin':''):'⚠ '+(t[0]||'Keine Fotos gefunden')); });
 }
 
 function _gvlDetRender1377(){
