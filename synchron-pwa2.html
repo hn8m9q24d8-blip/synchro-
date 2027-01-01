@@ -613,11 +613,13 @@ select.sheet-input{padding-right:28px}
   <div id="cal-block" style="flex-shrink:0;padding:0 16px 6px;display:flex;align-items:center;justify-content:space-between">
     <div onclick="calNavMonth(-1)" class="arrow-btn">‹</div>
     <div style="display:flex;align-items:center;gap:10px">
-      <div id="cal-month-label" onclick="calNavToday()" style="font-family:var(--serif);font-size:18px;font-weight:500;color:var(--ink);letter-spacing:.01em;cursor:pointer;-webkit-tap-highlight-color:transparent"></div>
+      <div id="cal-month-label" role="button" aria-controls="cal-wahl1443" onclick="calWahl1443()" style="padding:6px 4px;font-family:var(--serif);font-size:18px;font-weight:500;color:var(--ink);letter-spacing:.01em;cursor:pointer;-webkit-tap-highlight-color:transparent"></div>
       <div onclick="calNavToday()" id="cal-heute-btn" style="font-size:11px;font-weight:600;color:var(--accent);background:var(--card);border:1px solid var(--hair);border-radius:20px;padding:3px 10px;cursor:pointer;-webkit-tap-highlight-color:transparent">Heute</div>
     </div>
     <div onclick="calNavMonth(1)" class="arrow-btn">›</div>
   </div>
+  <!-- Build 1443: Monatsauswahl, klappt beim Tipp auf den Monatsnamen auf -->
+  <div id="cal-wahl1443" style="display:none;flex-shrink:0;padding:4px 12px 12px;margin:0 0 8px;border-bottom:1px solid var(--hair)"></div>
   <!-- Weekday headers -->
   <div id="cal-weekdays" style="flex-shrink:0;display:grid;grid-template-columns:repeat(7,1fr);padding:0 12px;margin-bottom:2px">
     <div style="text-align:center;font-size:11px;font-weight:500;color:var(--ink3)">M</div>
@@ -2524,6 +2526,31 @@ function _ohneEmojiVorne1255(x){ return String(x||'').replace(/^(?:[\u2600-\u27B
     saveV2(dbv2); save(db);
   }, 0);
 })();
+// ─── Build 1444 (Tim 01.01.2027: "Die 500 € gern ergaenzen"): Sonderposten alter Belege im Termin-Anteil nachtragen (einmalig) ───
+// Seit Build 1292 zaehlt ein Sonderposten (FFS Trailer, Sonderregelung) im Termin-Anteil mit. Frueher gebuchte Belege wurden nie nachgezogen:
+// FFS 3298/20260403 (Maximum Pleasure 25.03.2026) Beleg 1.406,00, Anteil 906,00, "Mein Jahr" zaehlte 500,00 zu wenig. Steuer war immer richtig.
+// Nur mit Beweis: ein Beleg, ein Termin, Betrag am Termin = Belegbetrag, und der Anteil ist genau Grundgage + Takes x Satz. Der Rest kommt als
+// "sonstige" an den Beleg, dann rechnet die App auf dem normalen Weg neu (wie Build 1295). Beleg, Termin, Takes und Zahlung bleiben.
+setTimeout(function(){
+  if(!db || !dbv2 || dbv2._mig1444Done) return;
+  var z=function(v){ return parseFloat(v)||0; }, log=[];
+  try{
+    (db.dokumente||[]).forEach(function(d){
+      if(!d || !d.bestaetigt || d.typ!=='abrechn' || d.sonstige || (d.sessions&&d.sessions.length) || !(z(d.brutto)>0)) return;
+      var a=(dbv2.abrechnungen||[]).filter(function(x){ return x.pdf_datei_id===d.id && !x._ueberholt_durch; });
+      if(a.length!==1 || String(a[0].klasse)!=='1a' || Math.abs(z(a[0].brutto)-z(d.brutto))>0.009) return;
+      var ls=(dbv2.abrechnung_termin_links||[]).filter(function(l){ return l.abrechnung_id===a[0].id; });
+      if(ls.length!==1) return;
+      var t=(db.termine||[]).find(function(x){ return x.id===ls[0].termin_id; }), an=z(ls[0].brutto_anteil_display), rest=Math.round((z(d.brutto)-an)*100)/100;
+      if(!t || d.terminId!==t.id || !(an>0) || !(rest>0.02) || Math.abs(z(t.brutto_termin)-z(d.brutto))>0.009) return;
+      if(!(z(d.grundgage)>0) || Math.abs(z(d.grundgage)+z(d.takes)*z(d.take_gage)-an)>0.009) return;
+      d.sonstige=rest; _konsolidiereDokumentNachV2(d.id);
+      log.push({nr:d.gutschrift_nr||'', termin:t.id, alt:an, neu:z(ls[0].brutto_anteil_display)});
+    });
+  }catch(e){ console.error('[Build 1444]', e); return; }
+  dbv2._mig1444Done=true; if(log.length){ dbv2._mig1444=log; console.log('[Build 1444] Termin-Anteil ergaenzt', log); }
+  saveV2(dbv2); if(log.length) save(db);
+}, 0);
 // ─── Build 1296: fehlenden Brutto-Anteil am Termin nachtragen (einmalig) ───
 // Daten-Check 29.10.2026 meldete 5x "Fehlender Brutto-Anteil" (Barsoi Werbung 12.11.2025, Arte 42 26.01.,
 // Hoerspiel 02.06., Under Salt Marsh 02.07., Arte42 27.10.): genau ein Beleg am Termin mit Anteil > 0, aber
@@ -5862,7 +5889,9 @@ window._BETA_TESTER = (function(){
   // Build 1402: Keine Sackgassen bei offenen Belegen. Vorschlag am Nachbartag bekommt die normalen Knoepfe, Belege ohne weiterfuehrenden Knopf zeigen "Wie weiter?". "Typ aendern" bucht nur noch, wenn ein Termin feststeht.
   // Build 1403: Grundgage mit den ersten 10 Takes (Arena 2559/20260501: 120 EUR + 123 Takes): Speichern im Termin schrieb 123 statt 133 abgerechnete Takes. Nur die Takes-Zahl, keine Betraege.
   // Build 1442: Ring "Nachverguetung": unter GVL steht zusaetzlich, was davon auf dem Konto ankam. Nur Anzeige.
-  if(elH) elH.textContent = '1442';
+  // Build 1443: Monatsauswahl im Kalender (Tipp auf den Monatsnamen). GVL-Kategorie B schon ab 85 Minuten mit 3 %. Kachel Ø Zahlungsdauer rechnet wie der Reiter Dauer.
+  // Build 1444: 500 € Trailer (FFS 3298/20260403) zaehlen in Mein Jahr mit. Nur Statistik, Steuer und Belegbetrag unveraendert.
+  if(elH) elH.textContent = '1444';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -5878,11 +5907,44 @@ var calSelectedDate=null;
 // ── WEEK STRIP / APPLE CALENDAR ───────────────────────────────
 function calNavMonth(dir){
   calViewDate=new Date(calViewDate.getFullYear(),calViewDate.getMonth()+dir,1);
-  calSelectedDate=null;
+  calSelectedDate=null; _wahlJahr1443=null;
   rWeekStrip();rTermine();
 }
 function calNavToday(){
-  calViewDate=new Date();calSelectedDate=today();rWeekStrip();rTermine();
+  _wahlJahr1443=null;calViewDate=new Date();calSelectedDate=today();rWeekStrip();rTermine();
+}
+// ── Build 1443 (Tim 01.01.2027): Monatsauswahl im Kalender ────────────────
+// Von Januar 2027 bis Januar 2023 waren es 48 Tipps auf den Pfeil. Ein Tipp auf den Monatsnamen klappt jetzt Jahre und
+// Monate auf. Jahre kommen aus den Terminen, dazu das laufende und das gezeigte. Der fruehere Sprung auf heute liegt
+// weiter auf "Heute". Nur Anzeige, db und dbv2 werden nicht beruehrt. null = zugeklappt, sonst das gewaehlte Jahr.
+var _wahlJahr1443=null;
+function calWahl1443(){ _wahlJahr1443 = _wahlJahr1443===null ? calViewDate.getFullYear() : null; rWahl1443(); }
+function calWahlJahr1443(y){ _wahlJahr1443=y; rWahl1443(); }
+function calWahlMonat1443(m){
+  calViewDate=new Date(_wahlJahr1443,m,1); calSelectedDate=null; _wahlJahr1443=null;
+  rWeekStrip();rTermine();
+}
+function rWahl1443(){
+  var el=document.getElementById('cal-wahl1443'), lbl=document.getElementById('cal-month-label'); if(!el) return;
+  var auf=_wahlJahr1443!==null;
+  if(lbl) lbl.setAttribute('aria-expanded', auf?'true':'false');
+  el.style.display=auf?'block':'none';
+  if(!auf){ el.innerHTML=''; return; }
+  var jahre={}, monate={}, heute=new Date();
+  jahre[heute.getFullYear()]=1; jahre[calViewDate.getFullYear()]=1;
+  (db.termine||[]).forEach(function(t){ var k=/^(\d{4})-(\d{2})/.exec(String(t&&t.datum||'')); if(!k) return; jahre[+k[1]]=1; monate[k[1]+'-'+k[2]]=1; });
+  var J=Object.keys(jahre).map(Number).sort(function(a,b){ return a-b; });
+  var knopf='background:none;border:none;padding:0;min-width:0;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;';
+  var h='<div style="display:grid;grid-template-columns:repeat('+Math.min(J.length,5)+',minmax(0,1fr))">';
+  J.forEach(function(y){ var an=y===_wahlJahr1443;
+    h+='<button type="button" aria-pressed="'+an+'" onclick="calWahlJahr1443('+y+')" style="'+knopf+'height:44px;font-family:var(--serif);font-size:16px;font-weight:500;color:'+(an?'var(--ink)':'var(--ink3)')+'"><span style="padding:0 2px 3px;border-bottom:1.5px solid '+(an?'var(--accent)':'transparent')+'">'+y+'</span></button>'; });
+  h+='</div><div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:4px">';
+  ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'].forEach(function(n,m){
+    var an=_wahlJahr1443===calViewDate.getFullYear() && m===calViewDate.getMonth(), da=monate[_wahlJahr1443+'-'+String(m+1).padStart(2,'0')];
+    h+='<button type="button" aria-pressed="'+an+'" onclick="calWahlMonat1443('+m+')" style="'+knopf+'height:44px;padding-top:5px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;font-family:inherit">'
+      +'<span style="height:26px;padding:0 12px;border-radius:13px;display:flex;align-items:center;font-size:13px;font-weight:'+(an?'600':'500')+';color:'+(an?'#fff':'var(--ink)')+';background:'+(an?'var(--accent)':'transparent')+'">'+n+'</span>'
+      +(da?'<span style="width:5px;height:5px;border-radius:50%;background:var(--accent2);margin-top:3px"></span>':'')+'</button>'; });
+  el.innerHTML=h+'</div>';
 }
 function calUpdateHeuteBtn(){
   var btn=document.getElementById('cal-heute-btn');
@@ -5996,6 +6058,7 @@ function rWeekStrip(){
     s.appendChild(el);
   }
   calUpdateHeuteBtn();
+  rWahl1443();   // Build 1443
 }
 
 // ── TERMINE ───────────────────────────────────────────────────
@@ -13228,8 +13291,8 @@ function handleGVLDispoUpload(evt){
 
 // ── Build 1369: GVL-Hilfen (ARTSYS-Status, Laufzeit, Kategorie, Schnitt) ──
 // Kategorien nach GVL-Verteilungsplan Anlage 5 (Synchron): Anteil an den Takes
-// einer Synchronisation, Richtwert nach Laufzeit. A >= 15 %, B >= 6 % (ueber 105
-// Min. >= 3 %), sonst C; hoechstens 5 Takes = halber C-Wert. Unter 40 Min.
+// einer Synchronisation, Richtwert nach Laufzeit. A >= 15 %, B >= 6 % (ab 85
+// Min. >= 3 %, Build 1443, vorher faelschlich erst ueber 105), sonst C; hoechstens 5 Takes = halber C-Wert. Unter 40 Min.
 // pauschal 3 Punkte. Punkte A 6, B 3, C 1. Nur Schaetzung, keine Meldung.
 function _g1369(){ if(!db.gvl1369) db.gvl1369={status:{}, lauf:{}, nfolgen:{}}; return db.gvl1369; }
 function _g1369Ro(){ return db.gvl1369||{status:{}, lauf:{}, nfolgen:{}}; }
@@ -13240,7 +13303,7 @@ function _g1369Kat(takes, min){
   if(min<40) return {k:'P', p:3};
   var q=takes/_g1369Ref(min);
   if(q>=0.15) return {k:'A', p:6};
-  if(q>=(min>105?0.03:0.06)) return {k:'B', p:3};
+  if(q>=(min>84?0.03:0.06)) return {k:'B', p:3};
   if(takes<=5) return {k:'½C', p:0.5};
   return {k:'C', p:1};
 }
@@ -13248,7 +13311,7 @@ function _g1369Kat(takes, min){
 function _gvlGrenzen1388(min){
   min=parseInt(min)||0; if(!min) return '';
   if(min<40) return 'Unter 40 Min.: jede Folge pauschal 3 Punkte, egal wie viele Takes.';
-  var ref=_g1369Ref(min), a=Math.ceil(ref*0.15-1e-9), b=Math.ceil(ref*(min>105?0.03:0.06)-1e-9);
+  var ref=_g1369Ref(min), a=Math.ceil(ref*0.15-1e-9), b=Math.ceil(ref*(min>84?0.03:0.06)-1e-9);
   return 'Bei '+min+' Min. (Richtwert '+_gvlFmt1377(ref)+' Takes): A ab '+a+' Takes (6 Punkte) · B ab '+b+' (3) · darunter C (1) · bis 5 Takes halbes C.';
 }
 function _g1369KatHtml(kat){
@@ -34271,20 +34334,22 @@ function rZahlungen(){
     // Mini-Stat-Karten: Ø/Monat + Ø Zahlungsdauer (echt)
     var _am1230 = _avgMonat1230();   // Build 1230
     var avgMonat = _am1230.avg;
-    // Ø Zahlungsdauer aus dbv2 (ausstellungs_datum -> zahlungs_datum), Jahr nach Zahlung
+    // Ø Zahlungsdauer aus dbv2, Jahr nach Zahlung. Build 1443: gleiche Rechnung wie der Reiter "Dauer" (Build 1206/1211): ab dem
+    // Aufnahmetag, ohne GVL, ohne Stornos, hoechstens 365 Tage. Vorher ab Rechnungsdatum und mit GVL (2026: 38 statt 55 Tage), und der
+    // Studioname kam aus Feldern, die es in dbv2 nicht gibt: dort stand immer "? am schnellsten". Genannt wird nur ein Studio ab 3 Zahlungen.
     var dTage=[], schnellstStudio='', schnellstAvg=1e9, stud2={};
     (dbv2.abrechnungen||[]).forEach(function(ab){
-      if(ab._ueberholt_durch||!ab.zahlungs_datum||!ab.ausstellungs_datum) return;
+      if(ab._ueberholt_durch||!ab.zahlungs_datum||!((parseFloat(ab.brutto)||0)>0)) return;
       if(!String(ab.zahlungs_datum).startsWith(String(_zahlYear))) return;
-      var d1=new Date(ab.ausstellungs_datum), d2=new Date(ab.zahlungs_datum);
-      if(isNaN(d1)||isNaN(d2)) return;
-      var tage=Math.round((d2-d1)/86400000); if(tage<0) return;
+      var an=String(_mahnBelegStudio(ab)||'').trim(); if(/^gvl\b/i.test(an)) return;
+      var start=ab.leistungs_datum_von||ab.ausstellungs_datum||ab._print_datum; if(!start) return;
+      var tage=Math.round((new Date(ab.zahlungs_datum)-new Date(start))/86400000); if(!(tage>=0&&tage<=365)) return;
       dTage.push(tage);
-      var an=(ab.abrechner_name||ab.studio||'?');
+      if(!an) return;
       if(!stud2[an]) stud2[an]={sum:0,n:0}; stud2[an].sum+=tage; stud2[an].n++;
     });
     var avgDauer = dTage.length ? Math.round(dTage.reduce(function(a,b){return a+b;},0)/dTage.length) : null;
-    Object.keys(stud2).forEach(function(k){ var a=stud2[k].sum/stud2[k].n; if(a<schnellstAvg){schnellstAvg=a;schnellstStudio=k;} });
+    Object.keys(stud2).forEach(function(k){ if(stud2[k].n<3) return; var a=stud2[k].sum/stud2[k].n; if(a<schnellstAvg){schnellstAvg=a;schnellstStudio=k;} });
     html+='<div style="display:flex;gap:8px;padding:12px 16px 6px">'
       +'<div style="flex:1;border:1px solid var(--hair);border-radius:12px;padding:11px 12px">'
       +'<div style="font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--ink3)">Ø / Monat</div>'
