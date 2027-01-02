@@ -298,7 +298,7 @@ body{font-family:var(--sans);background:var(--cream);height:100%;overflow:hidden
 .group-lbl{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink2);font-weight:600;margin:18px 2px 8px}
 
 /* NAV */
-.bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:50;height:62px;background:var(--card);border-top:none;display:flex;align-items:center;justify-content:space-around;padding:0 4px;padding-bottom:env(safe-area-inset-bottom)}
+.bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:50;height:calc(62px + env(safe-area-inset-bottom));background:var(--card);border-top:none;display:flex;align-items:center;justify-content:space-around;padding:0 4px;padding-bottom:env(safe-area-inset-bottom)}
 /* Build 915: Hinoki-Kante — die App steht auf einem Brett */
 .bottom-nav::before{content:'';position:absolute;left:0;right:0;top:0;height:3px;pointer-events:none;
   background:repeating-linear-gradient(90deg,#EFE3CF 0 2px,#E9DCC6 2px 3px,#F2E7D4 3px 9px,#EBDFC9 9px 10px,#F4EAD9 10px 22px);
@@ -3236,14 +3236,15 @@ function _tarifeStandard(){
   return [
     {id:'tv',        name:'TV',         kommgage:80,  rate:4.00, paket:120, paketRegel:true, kachel:true},
     {id:'streaming', name:'Streaming',  kommgage:85,  rate:4.20, paket:127, paketRegel:true, kachel:true},
-    {id:'kino',      name:'Kino',       kommgage:100, rate:5.00, paket:150, paketRegel:true, kachel:true},
-    {id:'streamingP',name:'Streaming+', kommgage:90,  rate:4.50, paket:null,paketRegel:true, kachel:false},
-    {id:'tvklein',   name:'TV-klein',   kommgage:70,  rate:3.50, paket:null,paketRegel:true, kachel:false}
-  ];
+    {id:'kino',      name:'Kino',       kommgage:100, rate:5.00, paket:150, paketRegel:true, kachel:true}
+  ];   // Build 1458 (Tim 01.01.2027): Streaming+ 90/4,50 und TV-klein 70/3,50 gestrichen, gibt es nicht
 }
 function _tarife(){
   var t = (typeof db!=='undefined' && db.profil && db.profil.tarife) || null;
   if(!t || !t.length) return _tarifeStandard();
+  // Build 1458: die zwei gestrichenen Saetze auch aus gespeicherten Listen nehmen, aber nur unveraendert und ohne Kachel
+  t = t.filter(function(x){ return !(x && x.kachel===false && ((x.id==='streamingP' && +x.kommgage===90 && +x.rate===4.5) || (x.id==='tvklein' && +x.kommgage===70 && +x.rate===3.5))); });
+  if(!t.length) return _tarifeStandard();
   return t.map(function(x){
     var kg = parseFloat(x.kommgage)||0, r = parseFloat(x.rate)||0;
     var pk = (x.paket===null||x.paket===undefined||x.paket==='') ? null : (parseFloat(x.paket)||0);
@@ -5901,7 +5902,15 @@ window._BETA_TESTER = (function(){
   // Build 1449: Ganzen Ordner einlesen direkt am Termin, Fortschritt sichtbar.
   // Build 1451: Neue Ansicht, umschaltbar im Profil (ansicht1451, Block neueAnsicht1451 am Dateiende). Dunkler Schatten am unteren Rand behoben.
   // Build 1452 (Tim 01.01.2027): neue Ansicht wie der erste Entwurf, GVL-Uebersicht nicht mehr offen im Termin. Folgen stehen hinter der Takes-Zeile. Alte Ansicht unveraendert.
-  if(elH) elH.textContent = '1452';
+  // Build 1453 (Tim 01.01.2027): Belege bleiben beim Einlesen und Einsortieren in der neuen Ansicht. Untere Leiste auf dem iPhone hoeher, Zeichen waren oben abgeschnitten (gilt fuer beide Ansichten).
+  // Build 1454 (Tim 01.01.2027, „schlank und zen“): Blatt nach dem Ordnerlesen in der neuen Ansicht nur noch Anzahl, Arten und Übernehmen. Naechste zehn ohne zweite Rueckfrage.
+  // Build 1455 (Tim 01.01.2027): nach der Ordnerwahl keine zweite Bestaetigung mehr in der neuen Ansicht, Belege liegen sofort in der Liste. Nicht lesbare Dateien unter Werkzeuge.
+  // Build 1456 (Tim 01.01.2027): Kreis auf Heute bleibt in der neuen Ansicht offen, solange die Umsatzsteuer des Vormonats aussteht. Frist steht dabei.
+  // Build 1457 (Tim 01.01.2027): Termine in der neuen Ansicht ohne Monatspfeile. Tipp auf den Monatsnamen zeigt das Jahr, gezeigter Monat gerahmt, heute eingekreist. Wischen blaettert. Monatsliste nennt jetzt den Tag, vorher stand dort nur die Uhrzeit.
+  // Build 1458 (Tim 01.01.2027): Streaming+ und TV-klein raus aus den Standardsaetzen, die gibt es nicht (beide Ansichten). Neue Ansicht: Folgenzeile antippen aendert Staffel und Folgen, TV / Streaming recherchieren wieder bei Takes und Gage.
+  // Build 1459 (Tim 01.01.2027): neue Ansicht. Umsatzsteuer: Zeile antippen zeigt die Zahlungen dahinter, Vorsteuer steht wieder da (nicht abgezogen, wie seit Build 876). Notiz ohne das Wort hinzufuegen.
+  // Build 1460 (Tim 01.01.2027): Vorsteuer kann ab Januar 2027 monatlich abgezogen werden, Schalter in der neuen Ansicht unter Umsatzsteuer, Vorsteuer. Standard aus. Gilt in beiden Ansichten, auf Heute und im PDF. Kreissymbol im Profil (neue Ansicht) entfernt.
+  if(elH) elH.textContent = '1460';
   // Build 1214: Beta-Kennung. In der Hauptfassung null; Tester-Fassungen setzen
   // hier den Vornamen, damit jede Kopie ihrer Herkunft zuzuordnen ist.
   if(elH && window._BETA_TESTER) elH.textContent += ' · Beta ' + window._BETA_TESTER;
@@ -11792,7 +11801,7 @@ function erkenneSender(kuerzel){
 
 function kommGageFromRate(takeGage){
   // Build 1126: aus _tarife() statt eigener Liste. Standardmaessig dieselben
-  // fuenf Saetze wie vorher — inklusive Streaming+ und TV-klein.
+  // fuenf Saetze wie vorher — inklusive Streaming+ und TV-klein. Seit Build 1458 nur noch TV, Streaming, Kino.
   var tarife = _tarife().map(function(t){
     return {rate:t.rate, komm:t.kommgage, name:t.name};
   });
@@ -16278,7 +16287,7 @@ function rHeute(){
     var _eingP=(db.profil&&db.profil.ust_eingereicht)||{};
     var by=_mev7Buckets();
     if(by[key] && by[key].n>0 && !_eingP[_pKey]){
-      var brutto=by[key].u7+by[key].u19+by[key].k4;
+      var brutto=by[key].u7+by[key].u19+by[key].k4-(_vstAbzug1460(key)?_vstSumme1460(key):0);   // Build 1460
       var last=Math.round(brutto*100)/100;   // Build 1410: wie die USt-Voranmeldung ohne Vorsteuer, die kommt zum Jahresende
       _ustBetragVal=last;
       ustTxt=mNames[pm.getMonth()]+' ans Finanzamt: <span class="n">'+fmtEur(last)+'</span>';
@@ -29869,6 +29878,21 @@ function _vaWerte1300(a, ustFn){
   return {basis:r2(basis), ust:r2(ust), aus:r2(aus)};
 }
 
+// Build 1460: Zeitraeume, in denen die Vorsteuer monatlich abgezogen wird: db.profil.vorsteuerAbzug1460=[{ab:'2027-01',bis:null}], bis ist ausschliesslich.
+// Schon eingereichte Monate behalten beim Umschalten ihre Rechnung. vorsteuerMonatlich (Build 876) gilt weiter fuer alle Monate.
+function _vstAbzug1460(k){ var p=db.profil||{}; if(p.vorsteuerMonatlich) return true; return (p.vorsteuerAbzug1460||[]).some(function(z){ return k>=z.ab && (!z.bis||k<z.bis); }); }
+function _vstAn1460(){ var p=db.profil||{}; return !!p.vorsteuerMonatlich || (p.vorsteuerAbzug1460||[]).some(function(z){ return !z.bis; }); }
+function _vstUm1460(){
+  if(!db.profil) db.profil={};
+  var p=db.profil, E=p.ust_eingereicht||{}, y=2027, m=1, k;
+  var zu=function(){ k=y+'-'+String(m).padStart(2,'0'); return E[k]||E[y+'-Q'+Math.ceil(m/3)]; };
+  while(zu()&&y<2100){ if(++m>12){ m=1; y++; } }
+  var L=(p.vorsteuerAbzug1460||[]).slice();
+  if(_vstAn1460()){ p.vorsteuerMonatlich=false; L=L.map(function(z){ return z.bis?z:{ab:z.ab,bis:k}; }).filter(function(z){ return z.ab<z.bis; }); }
+  else L.push({ab:k,bis:null});
+  p.vorsteuerAbzug1460=L; save(db);
+}
+function _vstSumme1460(ym){ return (db.ausgaben||[]).reduce(function(s,a){ return s+(String(a.datum||'').slice(0,7)===ym?(parseFloat(a.vorsteuer!=null?a.vorsteuer:a.mwst)||0):0); },0); }
 function _ustMonatZahllast(yr, mo){
   var ym=yr+'-'+String(mo+1).padStart(2,'0');
   var einn=0;
@@ -29882,6 +29906,7 @@ function _ustMonatZahllast(yr, mo){
     if(a.steuerfrei) ust=0;
     einn+=ust;
   });
+  if(_vstAbzug1460(ym)) einn-=_vstSumme1460(ym);   // Build 1460
   return Math.round(einn*100)/100;
 }
 function ustSelectMonth(m){ _ustMonth=m; rUstVoranmeldung(); }
@@ -29980,7 +30005,7 @@ function rUstVoranmeldung(){
   // ── SALDO ─────────────────────────────────────────────────
   // Build 876: Vorsteuer wird per Default NICHT monatlich abgezogen (Jahresende-Modus,
   // Sammel-Einreichung über Rex). Schalter db.profil.vorsteuerMonatlich = true → wie früher.
-  var _vstMonatlich = !!(db.profil && db.profil.vorsteuerMonatlich);
+  var _vstMonatlich = _vstAbzug1460(ym);   // Build 1460
   var zahllast = _vstMonatlich ? (einnUst - vorstUst) : einnUst;
 
   // ── RENDER ───────────────────────────────────────────────
@@ -30451,7 +30476,7 @@ function _ustExportPDF(){
   var vorst=0; ausgaben.forEach(function(a){ vorst+=parseFloat(a.vorsteuer)||0; });
   var ustGes=Math.round((sum7+sum19+sumSH)*100)/100;
   // Build 876: Vorsteuer per Default nicht monatlich abgezogen (Jahresende-Sammeleinreichung).
-  var _vstMonatlich = !!(db.profil && db.profil.vorsteuerMonatlich);
+  var _vstMonatlich = _vstAbzug1460(ym);   // Build 1460
   var zahllast=Math.round((ustGes-(_vstMonatlich?vorst:0))*100)/100;
 
   // ─── PDF aufbauen ───
@@ -30662,6 +30687,11 @@ function _vorsteuerJahrPDF(){
     doc.setTextColor(0); y+=6.5;
     doc.setFont('helvetica','normal'); doc.setFontSize(8.5); doc.setTextColor(90);
     doc.text('Brutto-Ausgaben gesamt: '+euro(Math.round(jahrBrutto*100)/100), L+5, y);
+    // Build 1460: was schon in den Voranmeldungen steckt, gehoert nicht noch einmal in die Nachholung zum Jahresende
+    var _schon=0; for(var _q=1;_q<=12;_q++){ var _k1460=jahr+'-'+String(_q).padStart(2,'0'); if(_vstAbzug1460(_k1460)) _schon+=_vstSumme1460(_k1460); }
+    if(_schon>0){ y+=12; newPageIf(12); doc.setTextColor(0);
+      doc.text('Davon monatlich abgezogen: '+euro(Math.round(_schon*100)/100), L+5, y); y+=5;
+      doc.text('Noch offen zum Jahresende: '+euro(Math.round((jahrVst-_schon)*100)/100), L+5, y); }
     doc.setTextColor(0);
   }
 
@@ -38115,6 +38145,9 @@ var css=document.createElement('style');css.id='css1451';css.textContent=`
 :where(.px-w,.e,#h-auf,#termine-list) .gvs{font-size:12px;color:var(--ink3);line-height:1.4}
 :where(.px-w,.e,#h-auf,#termine-list) .gvs b{color:var(--ink2)}
 :where(.px-w,.e,#h-auf,#termine-list) .gvk .pf{font-size:16px;color:var(--ink4)}
+:where(.px-w,.e,#h-auf,#termine-list) .alt1 button{text-align:center}
+:where(.px-w,.e,#h-auf,#termine-list) .alt1{margin-bottom:6px}/* Build 1457: keine Monatspfeile,der Monatsname oeffnet das Jahr,Wischen blaettert */
+#view-termine #cal-block .arrow-btn{display:none}#cal-month-label::after{content:'';display:inline-block;width:6px;height:6px;margin:0 0 4px 9px;border-right:1.5px solid var(--ink4);border-bottom:1.5px solid var(--ink4);transform:rotate(45deg)}.e .jb button.an{border-color:var(--accent)!important;box-shadow:inset 0 0 0 1px var(--accent)}.e .jb button.hm .s{color:var(--accent);font-weight:600}.e button.mi{text-align:center!important}
 `;document.head.appendChild(css);
 /* ═══ 1 · Pinsel: ein Strich, jeder Prozentwert, echtes trockenes Ende ═══ */
 var PINSEL=(function(){
@@ -38143,10 +38176,10 @@ var PINSEL=(function(){
 function ring(st,px){var p=[0,34,68,100][st],u=PINSEL.klein(p);return u?'<img alt="" src="'+u+'" style="width:'+px+'px;height:'+px+'px;display:block;flex-shrink:0">':'<span style="width:'+px+'px"></span>'}
 
 /* ═══ 2 · Heute ═══ */
-function aufgaben(){ /* Anteil erledigt: Geldeingaenge der letzten 45 Tage, dazu die faellige Frist */
+function aufgaben(st){ /* Anteil erledigt: Geldeingaenge der letzten 45 Tage, dazu die faellige Frist */
  var offen=0,ges=0,f=null;try{offen=_zahlungsArbeitCount()}catch(e){}try{f=_fristFaellig()}catch(e){}
  var ab=new Date(Date.now()-45*864e5).toISOString().slice(0,10),n=(db.holviAbgleich||[]).filter(function(e){return String(e.datum||'')>=ab}).length;
- var o=offen+(f?1:0);ges=Math.max(n,offen)+(f?1:0);return {bank:offen,offen:o,ges:ges,pct:o?Math.max(6,Math.round(100*(ges-o)/Math.max(1,ges))):100}}
+ if(st)f=f||1;var o=offen+(f?1:0);ges=Math.max(n,offen)+(f?1:0);return {bank:offen,offen:o,ges:ges,pct:o?Math.max(6,Math.round(100*(ges-o)/Math.max(1,ges))):100}}
 var _rH=rHeute,letzt=null;
 var TG=['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'], MO=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
 /* ═══ 4 · Terminblatt ═══ */
@@ -38185,9 +38218,9 @@ var ZAHL=['keine','eine','zwei','drei','vier','fünf','sechs','sieben','acht','n
 
 /* ═══ 8 · TERMINE: Jahresblatt, Wischen ═══ */
 var jb=null;calWahl1443=function(){jb=calViewDate.getFullYear();jahresblatt()};
-window._jb=function(n){jb+=n;jahresblatt()};window._jm=function(m){_tzu();calViewDate=new Date(jb,m,1);rWeekStrip()};
+window._jb=function(n){jb+=n;jahresblatt()};window._jm=function(m){_tzu();calViewDate=new Date(jb,m,1);calSelectedDate=null;rWeekStrip();rTermine()};
 function jahresblatt(){var C={};db.termine.forEach(function(t){if(t.datum&&+t.datum.slice(0,4)===jb)C[t.datum]=(C[t.datum]||0)+1});var h='<div style="display:flex;align-items:center;justify-content:space-between;margin:-4px 0 6px"><button class="pfeil" onclick="_jb(-1)" aria-label="Jahr zurück">‹</button><span class="l" style="font-size:13px">'+Object.keys(C).length+' Aufnahmetage</span><button class="pfeil" onclick="_jb(1)" aria-label="Jahr vor">›</button></div><div class="jb">';
- for(var m=0;m<12;m++){var p=(new Date(jb,m,1).getDay()+6)%7,n=new Date(jb,m+1,0).getDate(),s='';for(var i=1;i<=n;i++){var q=i+p-1,c=C[jb+'-'+String(m+1).padStart(2,'0')+'-'+String(i).padStart(2,'0')]||0;s+='<circle cx="'+(6+q%7*12)+'" cy="'+(6+(q/7|0)*12)+'" r="'+(c?Math.min(4.6,2.6+c*.55):1)+'" fill="'+(c?'#1C1B19':'#C6C1B6')+'"/>'}h+='<button onclick="_jm('+m+')"><span class="s">'+MO[m]+'</span><svg viewBox="0 0 84 74">'+s+'</svg></button>'}tuer(String(jb),h+'</div>')}
+ var H=new Date(),hj=H.getFullYear()===jb?H.getMonth():-1,zj=calViewDate.getFullYear()===jb?calViewDate.getMonth():-1;for(var m=0;m<12;m++){var p=(new Date(jb,m,1).getDay()+6)%7,n=new Date(jb,m+1,0).getDate(),s='';for(var i=1;i<=n;i++){var q=i+p-1,c=C[jb+'-'+String(m+1).padStart(2,'0')+'-'+String(i).padStart(2,'0')]||0;s+='<circle cx="'+(6+q%7*12)+'" cy="'+(6+(q/7|0)*12)+'" r="'+(c?Math.min(4.6,2.6+c*.55):1)+'" fill="'+(c?'#1C1B19':'#C6C1B6')+'"/>'+(m===hj&&i===H.getDate()?'<circle cx="'+(6+q%7*12)+'" cy="'+(6+(q/7|0)*12)+'" r="5.4" fill="none" stroke="#4A5A4E" stroke-width="1.3"/>':'')}h+='<button class="'+(m===zj?'an':'')+(m===hj?' hm':'')+'"'+(m===zj?' aria-current="true"':'')+' onclick="_jm('+m+')"><span class="s">'+MO[m]+'</span><svg viewBox="0 0 84 74">'+s+'</svg></button>'}tuer(String(jb),h+'</div>')}
 function wischbar(e,l,r){var s=null;e.addEventListener('touchstart',function(x){s=x.touches.length===1?[x.touches[0].clientX,x.touches[0].clientY]:null},{passive:true});e.addEventListener('touchend',function(x){if(!s)return;var t=x.changedTouches[0],a=t.clientX-s[0],b=t.clientY-s[1];s=null;if(Math.abs(a)>60&&Math.abs(a)>1.8*Math.abs(b))(a<0?l:r)()},{passive:true})}
 wischbar(document.getElementById('week-strip'),function(){calNavMonth(1)},function(){calNavMonth(-1)});
 function nachbar(n){var t=term();if(!t||Object.keys(offen).some(function(k){return offen[k]}))return;var L=db.termine.filter(function(x){return x.datum}).sort(function(a,b){return (a.datum+(a.uhrzeit||'99')).localeCompare(b.datum+(b.uhrzeit||'99'))}),i=L.findIndex(function(x){return x.id===t.id})+n;if(L[i])openDetail(L[i].id)}
@@ -38198,7 +38231,7 @@ function geldOffen(){var n=0;try{n=_zahlungsArbeitCount()}catch(e){}return n}
 function fehlt(){try{return _afListe().offen}catch(e){return []}}
 function honorar(){var m=document.getElementById('mahn-scroll');if(!m)return {L:[],o:0,n:0};try{rMahnwesen()}catch(e){}var b=m.querySelectorAll('b'),z=function(x){return x?parseFloat(x.textContent.replace(/[^\d,]/g,'').replace(',','.'))||0:0},L=[];
  [].forEach.call(m.querySelectorAll('div[onclick]'),function(d){var k=d.children;if(k.length<3||!k[2].children.length)return;var l=k[1].children,r=[].map.call(k[2].children,function(x){return x.textContent.trim()}),w=r[r.length-1];L.push({t:l[0].textContent.trim(),u:l[1]?l[1].textContent.trim():'',b:r.length>1?r[0]:'',w:w,on:d.getAttribute('onclick')})});return {L:L,o:z(b[0]),n:z(b[1])}}
-function ustF(){var n=new Date(),p=new Date(n.getFullYear(),n.getMonth()-1,1),E=(db.profil||{}).ust_eingereicht||{},k=p.getFullYear()+'-'+String(p.getMonth()+1).padStart(2,'0');if(E[k]){p=new Date(n.getFullYear(),n.getMonth(),1);k=p.getFullYear()+'-'+String(p.getMonth()+1).padStart(2,'0')}var b={};try{b=_mev7Buckets()[k]||{}}catch(e){}return {k:k,s:(b.u7||0)+(b.u19||0)+(b.k4||0),f:frist(k)}}
+function ustF(){var n=new Date(),p=new Date(n.getFullYear(),n.getMonth()-1,1),E=(db.profil||{}).ust_eingereicht||{},k=p.getFullYear()+'-'+String(p.getMonth()+1).padStart(2,'0');if(E[k]){p=new Date(n.getFullYear(),n.getMonth(),1);k=p.getFullYear()+'-'+String(p.getMonth()+1).padStart(2,'0')}var b={};try{b=_mev7Buckets()[k]||{}}catch(e){}return {k:k,s:(b.u7||0)+(b.u19||0)+(b.k4||0)-(_vstAbzug1460(k)?vstM()[k]||0:0),f:frist(k)}}
 function frist(k){var d=new Date(+k.slice(0,4),+k.slice(5,7),10,12);while(d.getDay()%6===0)d.setDate(d.getDate()+1);return d}
 function jahrS(y){var S={m:[0,0,0,0,0,0,0,0,0,0,0,0],st:{},n:0,tk:0,std:0,ges:0},I={};(dbv2.abrechnung_termin_links||[]).forEach(function(l){var a=(dbv2.abrechnungen||[]).find(function(x){return x.id===l.abrechnung_id});if(a&&a._ueberholt_durch)return;var v=_ohneUst1428(a,parseFloat(l.brutto_anteil_display));if(v>0)I[l.termin_id]=(I[l.termin_id]||0)+v});
  db.termine.forEach(function(t){if(!t.datum||+t.datum.slice(0,4)!==y)return;var b=I[t.id]>0?I[t.id]:(parseFloat(t.kommgage)||0)+(parseInt(t.takes)||0)*(parseFloat(t.rate)||0);if(!b)return;S.m[+t.datum.slice(5,7)-1]+=b;S.ges+=b;S.n++;S.tk+=parseInt(t.takes)||0;var k=String(t.studio||'Ohne Studio').split(/ \(|,/)[0].trim();S.st[k]=(S.st[k]||0)+b});try{S.nach=_weitereEinnahmen1352(String(y)).summe||0}catch(e){S.nach=0}return S}
@@ -38236,12 +38269,12 @@ window._ablegen=function(){tuer('Beleg ablegen',zr('Fotografieren','Quittung, Di
 /* ═══ 12 · UMSATZSTEUER: das Stempelbuch ═══ */
 var uj=null,um=null;window._uj=function(n){uj+=n;um=null;sUst()};window._um=function(m){um=m;sUst()};
 window._ust=function(k){var E=db.profil.ust_eingereicht=db.profil.ust_eingereicht||{};if(E[k]){delete E[k];save(db);sUst();return}E[k]=new Date().toISOString().slice(0,10);save(db);stempel(monT(k)+' eingereicht',function(){sUst()})};
-function sUst(){var n=new Date(),B={},E=(db.profil||{}).ust_eingereicht||{};try{B=_mev7Buckets()}catch(e){}if(uj==null)uj=n.getFullYear();var hm=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0'),S=function(k){var b=B[k]||{};return (b.u7||0)+(b.u19||0)+(b.k4||0)},g=0,c=0;if(um==null){um=uj===n.getFullYear()?n.getMonth():11;for(var i=0;i<12;i++){var q=uj+'-'+String(i+1).padStart(2,'0');if(q<=hm&&!E[q]&&B[q]){um=i;break}}}
+function sUst(){var n=new Date(),B={},E=(db.profil||{}).ust_eingereicht||{};try{B=_mev7Buckets()}catch(e){}if(uj==null)uj=n.getFullYear();var hm=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0'),V=vstM(),VA=function(k){return _vstAbzug1460(k)},S=function(k){var b=B[k]||{};return (b.u7||0)+(b.u19||0)+(b.k4||0)-(VA(k)?V[k]||0:0)},g=0,c=0;if(um==null){um=uj===n.getFullYear()?n.getMonth():11;for(var i=0;i<12;i++){var q=uj+'-'+String(i+1).padStart(2,'0');if(q<=hm&&!E[q]&&B[q]){um=i;break}}}
  var z='';for(i=0;i<12;i++){var k=uj+'-'+String(i+1).padStart(2,'0'),e=E[k],kf=k>hm;if(e){g+=S(k);c++}z+='<button onclick="_um('+i+')" class="'+(i===um?'an':'')+(kf?' kf':'')+'" aria-label="'+MO[i]+(e?', eingereicht':'')+'"><span class="s">'+MO[i].slice(0,3)+'</span><span class="b">'+(B[k]?fmtEur(S(k)).replace(/,\d\d/,''):'')+'</span>'+(e?'<span class="sg" style="transform:rotate('+((i*37)%9-4)+'deg)">'+hanko(26)+'</span>':'')+'</button>'}
  var k=uj+'-'+String(um+1).padStart(2,'0'),b=B[k]||{},f=frist(k),e=E[k];
  setze('ust-voranmeldung',pk('Umsatzsteuer','')+'<div class="jz"><button class="pfeil" onclick="_uj(-1)" aria-label="Jahr zurück">‹</button><span class="s">'+uj+'</span><button class="pfeil" onclick="_uj(1)" aria-label="Jahr vor">›</button><span style="margin-left:auto;text-align:right"><span class="s" style="font-size:20px">'+fmtEur(g)+'</span><br><span class="l k">'+c+' von 12 eingereicht</span></span></div><div class="gitter">'+z+'</div>'
  +kap('税',MO[um]+' '+uj,e?'eingereicht am '+tagT(e):k<=hm?'bis '+f.getDate()+'. '+MO[f.getMonth()]:'')
- +(B[k]?zr('Steuer aus Gagen','7 %',fmtEur(b.u7))+(b.u19?zr('Steuer aus Werbung','19 %',fmtEur(b.u19)):'')+(b.k4?zr('Studio Hamburg','7 %',fmtEur(b.k4)):'')+(b.frei?zr('Steuerfrei eingenommen','GVL und Ausland',fmtEur(b.frei)):'')+'<div class="summe"><span>'+(e?'Gezahlt':'Ans Finanzamt')+'</span><span class="s">'+fmtEur(S(k))+'</span></div>'+(e?'<button class="tun leise" onclick="_ust(\''+k+'\')">Doch nicht eingereicht</button>':'<button class="tat" onclick="_ust(\''+k+'\')">Als eingereicht markieren</button>')+'<button class="tun" onclick="_ute()">Aufstellung teilen</button>':'<p class="wort">Noch keine Einnahmen in diesem Monat.</p>')+mehr('ust-voranmeldung'))}
+ +(B[k]||(VA(k)&&V[k])?(b.u7||!(b.u19||b.k4||b.frei)?zr('Steuer aus Gagen','7 %',fmtEur(b.u7||0),"_ud('"+k+"','u7')"):'')+(b.u19?zr('Steuer aus Werbung','19 %',fmtEur(b.u19),"_ud('"+k+"','u19')"):'')+(b.k4?zr('Studio Hamburg','7 %',fmtEur(b.k4),"_ud('"+k+"','k4')"):'')+(b.frei?zr('Steuerfrei eingenommen','GVL und Ausland',fmtEur(b.frei),"_ud('"+k+"','frei')"):'')+(VA(k)&&V[k]?zr('Vorsteuer','aus deinen Ausgaben','− '+fmtEur(V[k]),"_ud('"+k+"','vst')"):'')+'<div class="summe"><span>'+(S(k)<0?(e?'Erstattet':'Vom Finanzamt zurück'):e?'Gezahlt':'Ans Finanzamt')+'</span><span class="s">'+fmtEur(Math.abs(S(k)))+'</span></div>'+(e?'<button class="tun leise" onclick="_ust(\''+k+'\')">Doch nicht eingereicht</button>':'<button class="tat" onclick="_ust(\''+k+'\')">Als eingereicht markieren</button>')+'<button class="tun" onclick="_ute()">Aufstellung teilen</button>':'<p class="wort">Noch keine Einnahmen in diesem Monat.</p>')+(!VA(k)||!V[k]?(V[k]||uj>2026)?'<div style="height:8px"></div>'+zr('Vorsteuer aus Ausgaben',VA(k)?'wird monatlich abgezogen':'kommt erst zum Jahresende',fmtEur(V[k]||0),"_ud('"+k+"','vst')"):'':'')+mehr('ust-voranmeldung'))}
 
 /* ═══ 13 · JAHRESABSCHLUSS: das Kuvert ═══ */
 window._aj=function(n){jahresJahrWechsel(n);sAbs()};
@@ -38288,10 +38321,13 @@ window._bs=function(v){such=v;var b=document.getElementById('barch');b.innerHTML
 function ic(s){var r=document.querySelector('.settings-row[onclick*="'+s+'"] svg');if(!r)return '<span class="ic"></span>';return '<span class="ic">'+r.outerHTML+'</span>'}
 
 /* Heute: Kreis, was zu tun ist, das Jahr */
-rHeute=function(){_rH.apply(this,arguments);var a=aufgaben(),v=document.getElementById('view-heute'),sub=document.getElementById('heute-zen-sub'),en=document.getElementById('heute-enso'),g=v.querySelector('.settings-group:not(#h-auf)'),A=document.getElementById('h-auf');
+/* Build 1456: die Umsatzsteuer gehoert vom Ersten an zur Arbeit, bis sie als eingereicht abgehakt ist. Vorher zaehlte sie nur in den fuenf Tagen vor dem Zehnten */
+function datK(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function steuerOffen(){try{var w=(db.profil||{}).voranm||'monatlich',n=new Date(),p=new Date(n.getFullYear(),n.getMonth()-1,1);if(w==='jährlich'||(w==='quartalsweise'&&p.getMonth()%3!==2))return false;return !_fristFaellig()&&/ans Finanzamt/.test(document.getElementById('heute-zen-sub').textContent)}catch(e){return false}}
+rHeute=function(){_rH.apply(this,arguments);var v=document.getElementById('view-heute'),sub=document.getElementById('heute-zen-sub'),spruch=!/todo/.test(sub.className),a=aufgaben(spruch&&steuerOffen()),en=document.getElementById('heute-enso'),g=v.querySelector('.settings-group:not(#h-auf)'),A=document.getElementById('h-auf');
  if(!A){A=document.createElement('div');A.id='h-auf';A.className='settings-group';g.parentNode.insertBefore(A,g);var R=g.children;R[1].style.display='none';R[2].style.display='none';R[0].setAttribute('onclick','_ablegen()');var N=document.getElementById('heute-nums');N.style.cursor='pointer';N.setAttribute('role','button');N.setAttribute('onclick',"switchView('gagenabrechnungen')");document.getElementById('heute-belege-sub').style.display='none'}
- var Z=sub.innerHTML.split(/<br\s*\/?>/i).filter(function(x){return x.replace(/<[^>]*>/g,'').trim()}),q=a.offen?'':Z.shift();
- A.innerHTML=Z.map(function(x){var t=x.replace(/<[^>]*>/g,'').replace(/\s*›\s*$/,'').trim(),on=/onclick="([^"]+)"/.exec(x),f='var(--accent2)',z=on?on[1]:'';if(/tBank/.test(x)){f='var(--accent)';z="_geldTab='ein';switchView('holvi-abgleich')";t=a.bank===1?'1 Geldeingang eintragen':a.bank+' Geldeingänge eintragen'}else if(/tFrist/.test(x)){f='var(--red)';z=z||"switchView('ust-voranmeldung')"}else if(/tDok/.test(x)){f='var(--ai)';z="switchView('dokumente')"}else if(/Finanzamt/.test(t)){f='var(--red)';z="switchView('ust-voranmeldung')"}else if(/Nachfrage/.test(t)){f='var(--warm)';z="_geldTab='erw';switchView('holvi-abgleich')"}return zr(t,'','',z,{l:marke(f)})}).join('');
+ var Z=sub.innerHTML.split(/<br\s*\/?>/i).filter(function(x){return x.replace(/<[^>]*>/g,'').trim()}),q=spruch?Z.shift():'';if(a.offen&&spruch){q='';var zt=document.getElementById('heute-zen-title');zt.className='zt';zt.textContent='Fast alles erfasst.'}
+ A.innerHTML=Z.map(function(x){var t=x.replace(/<[^>]*>/g,'').replace(/\s*›\s*$/,'').trim(),on=/onclick="([^"]+)"/.exec(x),f='var(--accent2)',z=on?on[1]:'';if(/tBank/.test(x)){f='var(--accent)';z="_geldTab='ein';switchView('holvi-abgleich')";t=a.bank===1?'1 Geldeingang eintragen':a.bank+' Geldeingänge eintragen'}else if(/tFrist/.test(x)){f='var(--red)';z=z||"switchView('ust-voranmeldung')"}else if(/tDok/.test(x)){f='var(--ai)';z="switchView('dokumente')"}else if(/Finanzamt/.test(t)){f='var(--red)';z="switchView('ust-voranmeldung')"}else if(/Nachfrage/.test(t)){f='var(--warm)';z="_geldTab='erw';switchView('holvi-abgleich')"}t=t.replace(/^Umsatzsteuer (.+) ans Finanzamt · /,'$1 ans Finanzamt: ');var uu=/Finanzamt/.test(t)?'bis '+tagT(datK(ustF().f)):'';return zr(t,uu,'',z,{l:marke(f)})}).join('');
  A.style.display=Z.length?'':'none';sub.innerHTML=q||'';sub.style.display=q?'':'none';
  en.innerHTML='';PINSEL.in(en,a.pct,letzt==null?0:letzt);letzt=a.pct;window._h1451=a};
 
@@ -38299,12 +38335,12 @@ rHeute=function(){_rH.apply(this,arguments);var a=aufgaben(),v=document.getEleme
 (function(){var v=document.getElementById('view-termine'),h=v.querySelector('.app-header'),c=document.getElementById('cal-block');h.replaceChild(c,h.querySelector('.header-left'));c.insertBefore(c.children[1],c.children[0])})();
 var _tC=tCard;
 tCard=function(t){var alt=_tC(t);if(/width:26px;height:26px;background:var\(--ink\)/.test(alt))return alt;var x=document.createElement('div');x.innerHTML=alt;
- var D=[].filter.call(x.querySelectorAll('div'),function(e){return /width:6px;height:6px/.test(e.getAttribute('style')||'')}).map(function(e){return e.outerHTML}).join(''),d=new Date(t.datum+'T12:00'),b=(function(){var w=document.createTreeWalker(x,4),n,m;while(n=w.nextNode())if(m=/^\D{0,3}(\d{1,3}(?:\.\d{3})*,\d\d\s€)/.exec(n.data.trim()))return [m[1]];return null})(),warn=/⚠/.test(x.textContent);
- return '<button class="zr tz" onclick="openDetail(\''+t.id+'\')"><span class="tz-d">'+(t._showMonth||!t.uhrzeit?'<b>'+d.getDate()+'.'+(d.getMonth()+1)+'.</b><span>'+d.getFullYear()+'</span>':'<b>'+esc(t.uhrzeit)+'</b><span>'+esc(t.uhrzeit_bis||'')+'</span>')+'</span><span class="m"><span class="t">'+esc(_titelAnzeige1370(t))+'</span><span class="u">'+[t.rolle&&_ohneEmojiVorne1255(t.rolle),t.studio].filter(Boolean).map(esc).join(' · ')+'</span></span><span class="r">'+(b?'<span style="color:'+(warn?'var(--orange)':'var(--ink2)')+'">'+b[0]+'</span>':'')+'<span class="amp">'+D+'</span></span></button>'};
+ var D=[].filter.call(x.querySelectorAll('div'),function(e){return /width:6px;height:6px/.test(e.getAttribute('style')||'')}).map(function(e){return e.outerHTML}).join(''),d=new Date(t.datum+'T12:00'),b=(function(){var w=document.createTreeWalker(x,4),n,m;while(n=w.nextNode())if(m=/^\D{0,3}(\d{1,3}(?:\.\d{3})*,\d\d\s€)/.exec(n.data.trim()))return [m[1]];return null})(),warn=/⚠/.test(x.textContent),suchl=t._showMonth||_merklisteFilter,tag=!!calSelectedDate;
+ return '<button class="zr tz" onclick="openDetail(\''+t.id+'\')"><span class="tz-d">'+(suchl?'<b>'+d.getDate()+'.'+(d.getMonth()+1)+'.</b><span>'+d.getFullYear()+'</span>':tag&&t.uhrzeit?'<b>'+esc(t.uhrzeit)+'</b><span>'+esc(t.uhrzeit_bis||'')+'</span>':'<b>'+d.getDate()+'.'+(d.getMonth()===calViewDate.getMonth()||tag?'':(d.getMonth()+1)+'.')+'</b><span>'+TG[d.getDay()].slice(0,2)+'</span>')+'</span><span class="m"><span class="t">'+esc(_titelAnzeige1370(t))+'</span><span class="u">'+[tag&&!suchl?'':t.uhrzeit,t.rolle&&_ohneEmojiVorne1255(t.rolle),t.studio].filter(Boolean).map(esc).join(' · ')+'</span></span><span class="r">'+(b?'<span style="color:'+(warn?'var(--orange)':'var(--ink2)')+'">'+b[0]+'</span>':'')+'<span class="amp">'+D+'</span></span></button>'};
 
 /* Kalenderblatt: eine Karte fuer das Was, eine fuer den Stand, eine fuer die Angaben */
 function kopf(){var t=term();return '<div class="dk"><button class="icon-btn" aria-label="Zurück" onclick="terminBackBtn()">‹</button><span style="flex:1"></span><button class="icon-btn" aria-label="Merken" onclick="toggleMerkliste();_neu()">'+(t._merkliste?'★':'☆')+'</button><button class="icon-btn" aria-label="Mehr" onclick="_kl(\'m\')">⋯</button></div>'}
-function takesD(x){var t=x.t,T=tarife();return '<div class="st"><button class="icon-btn" onclick="_ta51(-1)" aria-label="weniger">−</button><span class="s" style="font-size:36px;min-width:90px;text-align:center">'+(+t.takes||0)+'</span><button class="icon-btn" onclick="_ta51(1)" aria-label="mehr">+</button></div><div class="seg">'+T.map(function(a,i){return '<button class="'+(a[1]===+t.kommgage&&a[2]===+t.rate?'an':'')+'" onclick="_tr('+i+')">'+esc(a[0])+'</button>'}).join('')+'</div>'+zr('Kommgage','',eur(+t.kommgage||0))+zr((+t.takes||0)+' Takes zu '+eur(+t.rate||0),'',eur((+t.takes||0)*(+t.rate||0)))+x.F.map(function(f){return zr(folgeL(f,t),'',f.takes)}).join('')}
+function takesD(x){var t=x.t,T=tarife();return '<div class="st"><button class="icon-btn" onclick="_ta51(-1)" aria-label="weniger">−</button><span class="s" style="font-size:36px;min-width:90px;text-align:center">'+(+t.takes||0)+'</span><button class="icon-btn" onclick="_ta51(1)" aria-label="mehr">+</button></div><div class="seg">'+T.map(function(a,i){return '<button class="'+(a[1]===+t.kommgage&&a[2]===+t.rate?'an':'')+'" onclick="_tr('+i+')">'+esc(a[0])+'</button>'}).join('')+'</div>'+zr('Kommgage','',eur(+t.kommgage||0))+zr((+t.takes||0)+' Takes zu '+eur(+t.rate||0),'',eur((+t.takes||0)*(+t.rate||0)))+x.F.map(function(f){return zr(folgeL(f,t),'',f.takes,"gvlTerminBearbeiten('"+t.id+"')")}).join('')}
 var _bl0=blatt;blatt=function(){_bl0();var s=document.getElementById('dp-scroll');if(s)gruppe(s)};
 
 /* Buch: sieben Zeilen statt zehn, rechts steht, was anliegt */
@@ -38345,7 +38381,7 @@ function sProfil(){var P=db.profil||{},d=new Date(localStorage.getItem('letztes_
  app:['Über Synchronik',function(){return zr('Datenschutz','','',"switchView('datenschutz')")+zr('Impressum','','',"switchView('impressum')")+zr('Version','',st('heute-build-nr'))+'<p class="l" style="text-align:center;padding:12px 20px">Alle Daten liegen nur auf deinem Gerät.</p>'}]};
  if(ps&&F[ps]){setze('profil',pk(F[ps][0],'','',z)+F[ps][1]());return}
  var f=st('stammdaten-status');
- setze('profil',pk('Profil','','',false)+'<div class="ph">'+(av?'<div class="profile-avatar">'+av.innerHTML+'</div>':'')+'<div><div class="profile-name">'+esc(P.name||'Mein Profil')+'</div><div class="l">'+esc(P.beruf||'Synchronsprecher')+'</div></div></div>'
+ setze('profil',pk('Profil','','',false)+'<div class="ph">'+'<div><div class="profile-name">'+esc(P.name||'Mein Profil')+'</div><div class="l">'+esc(P.beruf||'Synchronsprecher')+'</div></div></div>'
  +zr('Meine Daten','Anschrift, Bank, Finanzamt, Gagen',/ausf/i.test(f)?'<span style="color:var(--orange)">ausfüllen</span>':'',"_ps51('ich')",{l:ic("'stammdaten'")})+zr('Studios und Kunden','Mailadressen und Passwörter','',"_ps51('stu')",{l:ic('openAuftraggeberSheet')})+zr('Automatik','Lesen, Buchen, Kalender','',"_ps51('auto')",{l:ic('openApiKeySheet')})
  +'<div style="height:12px"></div>'+zr('Sicherung','Sichern, einspielen, zurücknehmen',si,"_ps51('sich')",{l:ic('exportData()')})+zr('Prüfen und Reparieren','','',"_ps51('werk')",{l:ic('runIntegrityCheckAndShow')})
  +'<div style="height:12px"></div>'+zr('Über Synchronik','Datenschutz, Impressum','',"_ps51('app')",{l:'<span class="ic"><svg width="22" height="22" viewBox="0 0 24 24"><g stroke="#201E1A" fill="none" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="8.400"/><path d="M12 11v5M12 8v.01"/></g></svg></span>'})+'<div style="height:12px"></div>'+zr('Neue Ansicht','ausschalten holt die alte zurück','<span class="sch an" role="img" aria-label="An"></span>','ansicht1451()',{ohne:1}))}
@@ -38476,10 +38512,16 @@ function seite(x){var t=x.t,l=String(t.titel||'').length,plan=!x.di&&!x.ha&&!(+t
  +z('var(--red)',auf1,plan?'Noch nicht aufgenommen':(+t.takes||0)+' Takes'+(x.br?' · '+eur(x.br):''),[!plan&&!auf1?'ohne Dispo':'',x.F.length>1?x.F.length+' Folgen':x.F[0]&&+x.F[0].folge?folge(x.F[0],t):''].filter(Boolean).join(' · '),'t',x.bd)
  +z('#f5c518',x.ha,x.ha?(bt?eur(bt)+' abgerechnet':'Abgerechnet'):'Abrechnung fehlt noch',!x.ha?'':!a?(t.gutschrift_nr?'Gutschrift '+esc(t.gutschrift_nr):''):x.mehr?'Anteil an Gutschrift '+esc(a.beleg_nr||''):unt?stimmt(x)+nf:x.br&&Math.abs(x.dif)<.01?'Passt auf den Cent':'Gutschrift '+esc(a.beleg_nr||''),'g',x.ba)
  +z('var(--accent)',x.hz,x.hz?(a&&a.auszahlung!=null?eur(a.auszahlung)+' erhalten':'Bezahlt'):a&&a.auszahlung!=null?eur(a.auszahlung)+' stehen noch aus':'Zahlung steht noch aus',x.hz?(x.zd?'am '+tagT(x.zd,1):'')+(x.mehr?(x.zd?', ':'')+'für alle Termine der Gutschrift':''):'','g',x.zd?0:null)
- +'</div><div class="group-lbl">Angaben</div><div class="settings-group">'+ang.map(function(q){return '<button class="zr" '+klapp('a')+'><span class="m"><span class="t g">'+q[0]+'</span></span><span class="r k1">'+esc(q[1])+'</span></button>'}).join('')+'<button class="zr" '+klapp('n')+'><span class="m"><span class="t g">Notiz</span></span><span class="r k1">'+(t.memo?esc(t.memo):'hinzufügen')+'</span></button></div></div></div>'}
+ +'</div><div class="group-lbl">Angaben</div><div class="settings-group">'+ang.map(function(q){return '<button class="zr" '+klapp('a')+'><span class="m"><span class="t g">'+q[0]+'</span></span><span class="r k1">'+esc(q[1])+'</span></button>'}).join('')+'<button class="zr" '+klapp('n')+'><span class="m"><span class="t g">Notiz</span></span><span class="r k1">'+(t.memo?esc(t.memo):'')+'</span>'+(t.memo?'':'<span class="pf" aria-hidden="true">›</span>')+'</button></div></div></div>'}
+/* Build 1458: TV / Streaming recherchieren steht wieder bei Takes und Gage. Es laeuft ueber terminGageRecherche, das Ergebnis ueberlebt das Neuzeichnen */
+var reS=null,zeigAlt=window._gageRechercheZeigen1351;
+function rechD(t){return '<button class="zr" onclick="_rech()"><span class="m"><span class="t" id="gage-recherche-btn">TV / Streaming recherchieren</span>'+(t.sender?'<span class="u">'+esc(t.sender)+'</span>':'')+'</span><span class="pf" aria-hidden="true">›</span></button><div id="gage-recherche-result" style="margin:10px 0 12px'+(reS&&reS.id===t.id?'':';display:none')+'">'+(reS&&reS.id===t.id?reS.h:'')+'</div>'}
+window._rech=function(){var b=document.getElementById('gage-recherche-btn');if(b&&/Suche/.test(b.textContent))return;reS=null;var r=document.getElementById('gage-recherche-result');if(r){r.style.display='none';r.innerHTML=''}terminGageRecherche(ctid)};
+window._rUeb=function(id,k,r){reS=null;if(id!==ctid)return;halten(function(){setGagePreset(id,k,r)})};
+window._gageRechercheZeigen1351=function(id){if(ctid!==id)return;if(klassischAn())return zeigAlt.apply(this,arguments);offen={t:true};reS=null;blatt();zeigAlt.apply(this,arguments);var r=document.getElementById('gage-recherche-result');if(r){r.innerHTML=r.innerHTML.replace('setGagePreset(','_rUeb(').replace('<button type="button" onclick="_rUeb','<button type="button" class="mi" onclick="_rUeb');reS={id:id,h:r.innerHTML}}};
 function lade(x){var k=Object.keys(offen).filter(function(a){return offen[a]})[0];if(!k)return '';var t=x.t,T={t:'Takes und Gage',g:'Abrechnung',a:'Angaben',n:'Notiz',m:'Termin'}[k];
  var unt=x.ab&&!x.mehr&&x.br&&Math.abs(x.dif)>=.01;
- var I=k==='t'?takesD(x)+zr('Staffel und Folgen',x.F.length?'':'noch nicht eingetragen','ändern',"gvlTerminBearbeiten('"+t.id+"')")+zr('Sondergage','','',"openSonderGageSheet('"+t.id+"')")+(!x.bd&&x.di?zr('Dispo-Foto suchen','','',"_ampTipp1445('"+t.id+"')"):''):k==='g'?(x.ab?abD(x)+(unt?zr(t.differenz_geklaert?'Differenz ist geklärt':'Nachfragen oder klären',Math.abs(x.dif)>=.01?eur(Math.abs(x.dif))+(x.dif>0?' zu wenig':' zu viel'):'','','_alles()'):''):'<p class="l" style="padding:4px 4px 12px">'+(x.ha?'Die Einzelheiten stehen in der vollständigen Ansicht.':'Noch keine Abrechnung da.')+'</p>'):k==='n'?'<textarea id="memo1451" rows="4">'+esc(t.memo||'')+'</textarea><button class="tat" onclick="_memo(document.getElementById(\'memo1451\'))">Speichern</button>'
+ var I=k==='t'?takesD(x)+(x.F.length?'':zr('Staffel und Folgen','noch nicht eingetragen','',"gvlTerminBearbeiten('"+t.id+"')"))+rechD(t)+zr('Sondergage','','',"openSonderGageSheet('"+t.id+"')")+(!x.bd&&x.di?zr('Dispo-Foto suchen','','',"_ampTipp1445('"+t.id+"')"):''):k==='g'?(x.ab?abD(x)+(unt?zr(t.differenz_geklaert?'Differenz ist geklärt':'Nachfragen oder klären',Math.abs(x.dif)>=.01?eur(Math.abs(x.dif))+(x.dif>0?' zu wenig':' zu viel'):'','','_alles()'):''):'<p class="l" style="padding:4px 4px 12px">'+(x.ha?'Die Einzelheiten stehen in der vollständigen Ansicht.':'Noch keine Abrechnung da.')+'</p>'):k==='n'?'<textarea id="memo1451" rows="4">'+esc(t.memo||'')+'</textarea><button class="tat" onclick="_memo(document.getElementById(\'memo1451\'))">Speichern</button>'
  :k==='m'?zr('Alle Felder und Werkzeuge','der Termin wie bisher','','_alles()')+zr('<span style="color:var(--red)">Termin löschen</span>','','','deleteCurrentTermin()',{ohne:1})
  :[['Studio',t.studio],['Sender',t.sender],['Regie',t.regie],['Atelier',t.notizen]].map(function(a){return zr(a[0],'',esc0(a[1])||'–')}).join('');
  return '<div class="blatt" onclick="if(event.target===this)_kl(\''+k+'\')"><div class="e"><div class="bk"><span>'+T+'</span><button onclick="_kl(\''+k+'\')" aria-label="Schließen">×</button></div>'+I+(/[tga]/.test(k)?'<button class="tat hell" onclick="_alles()">Alle Felder bearbeiten</button>':'')+'</div></div>'}
@@ -38490,26 +38532,37 @@ window._erwAuf=function(o){var on=o.replace(/~/g,"'");if(/openDetail/.test(on)){
 window._fW=function(id,was){_tzu();_afSetz(id,was);zeig('dokumente')};
 
 /* Belege: Einlesen und Einsortieren laufen auf der bisherigen Seite mit der bisherigen Warteschlange */
-function altBel(){_tzu();_orSV('dokumente');document.getElementById('view-dokumente').classList.remove('neuS')}
-window._ablegen=function(){tuer('Beleg ablegen',zr('Ganzen Ordner lesen','Dispofotos, Gagenabrechnungen, Ausgaben','',"_abl('dok-folder-input')")+zr('Foto oder Datei','Kamera, Mediathek oder PDF','',"_abl('dok-upload-input')")+'<p class="l" style="text-align:center;padding:10px 0 0">Danach geht es auf der bisherigen Belegseite weiter.</p>')};
-window._abl=function(i){altBel();document.getElementById(i).click()};
-window._bauf=function(){var x=dokOffen()[bi];if(x)dokOpenDetail(x.id)};
-function dokOffen(){return (db.dokumente||[]).filter(function(x){return !x.bestaetigt})}
+window._ablegen=function(){tuer('Beleg ablegen',zr('Ganzen Ordner lesen','Dispofotos, Gagenabrechnungen, Ausgaben','',"_abl('dok-folder-input')")+zr('Foto oder Datei','Kamera, Mediathek oder PDF','',"_abl('dok-upload-input')"))};
+/* Build 1453: Einlesen, Warteschlange und Selbst-Buchen bleiben in der neuen Ansicht */
+window._abl=function(i){_tzu();if(window._curView!=='dokumente'||!document.getElementById('view-dokumente').classList.contains('neuS'))switchView('dokumente');_belTab='pruefen';bi=0;zeig('dokumente');document.getElementById(i).click()};
+window._belM=function(){tuer('Werkzeuge',zr('Dispo-Texte einlesen','aus dem Kurzbefehl','',"_abl('dl1332-input')")+zr('Dispo-Referenz einlesen','Datei','',"_abl('dl1368-input')")+(unles().length?zr('Nicht lesbare Dateien','im Ordner',unles().length,'_unl()'):'')+zr('Bisherige Belegseite','','',"_tzu();_klass('dokumente')")+'<div style="height:12px"></div>'+zr('<span style="color:var(--red)">Pipeline leeren</span>','','','_tzu();dokDeleteAll()',{ohne:1})+zr('<span style="color:var(--red)">Zurücksetzen</span>','gelesene Dateinamen vergessen','','_tzu();importedFilesReset()',{ohne:1}))};
+window._bauf=function(i){var x=dokOffen()[i==null?bi:i];if(x)dokOpenDetail(x.id)};
+function dokOffen(){var P={dispo:1,abrechn:2,monats_abrechn:2,ausgabe:3};return (db.dokumente||[]).filter(function(x){return !x.bestaetigt}).sort(function(a,b){return (P[a.typ]||0)-(P[b.typ]||0)||String(b.addedAt||'').localeCompare(String(a.addedAt||''))})}
 function blName(x){var g=deute(x.dateiname);return x.studio||x.beschr||x.titel||g.w||'Noch ungelesen'}
-function sBel(){var O=dokOffen(),F=fehlt(),t=_belTab,h='',sg=0;try{sg=_autoNeu1437().length}catch(e){}
+function sBel(){var O=dokOffen(),F=fehlt(),t=_belTab,h='',ba='',AR=function(x){return {dispo:'Dispo',abrechn:'Abrechnung',monats_abrechn:'Abrechnung',ausgabe:'Ausgabe'}[x.typ]||'Neu'};if(t==='pruefen'){try{ba=_pdfWaisenHtml1323()+_selbstBannerHtml1320()}catch(e){}}
  if(t==='pruefen'){if(!O.length)h='<div class="leer">'+(typeof _tusche==='function'?_tusche('skript'):'')+'<p class="s">Der Tisch ist leer.</p><p class="l">Jedes Blatt liegt an seinem Platz.</p></div>';else{bi=bi%O.length;var x=O[bi],g=deute(x.dateiname),dt=x.datum||g.d,art={dispo:'Dispo',abrechn:'Abrechnung',monats_abrechn:'Abrechnung',ausgabe:'Ausgabe'}[x.typ]||'';
   h='<div class="tisch"><div class="blt b1"><span class="l" style="font-size:11px">'+(/\.pdf$/i.test(x.dateiname||'')?'PDF':'Foto')+(art?' · '+art:'')+'</span><b class="s">'+esc(blName(x))+'</b>'+(dt?'<span class="l k">'+tagT(dt,1)+'</span>':'')+'<i></i><i style="width:70%"></i><i style="width:84%"></i><i style="width:46%"></i><span class="l" style="font-size:10.5px;margin-top:auto;word-break:break-all">'+esc(dName(x))+'</span></div></div>'
   +'<p class="l" style="text-align:center;margin:2px 0 14px">Blatt '+(bi+1)+' von '+O.length+'</p><div style="display:flex;gap:12px"><button class="tat" style="flex:2;margin:0" onclick="_bauf()">Öffnen und einsortieren</button>'+(O.length>1?'<button class="tat hell" style="flex:1;margin:0" onclick="_bn()">Nächstes</button>':'')+'</div>'}
-  if(sg)h+='<div style="height:14px"></div>'+zr(sg+' selbst gebucht','ansehen oder zurücknehmen','',"_klass('dokumente')",{l:HK})}
+  if(O.length>1)h+=kap('','Alle Blätter',O.length)+O.map(function(y,i){var g=deute(y.dateiname),d=y.datum||g.d;return zr(esc(y.studio||y.beschr||y.titel||g.w||(/\.pdf$/i.test(y.dateiname||'')?'PDF':'Foto')+(g.d?' vom '+tagT(g.d):', noch ungelesen')),AR(y)+(d&&(y.studio||y.beschr||g.w)?', '+tagT(d,1):', '+esc(dName(y))),'','_bauf('+i+')')}).join('');
+  h=(ba?'<div class="alt1">'+ba+'</div>':'')+h}
  if(t==='fehlen'){var s=F.reduce(function(a,b){return a+(+b.betrag||0)},0),M={};h=F.length?'<p class="wort">Zu '+(F.length===1?'einer Abbuchung':F.length+' Abbuchungen')+' gibt es noch keinen Beleg, zusammen '+fmtEur(s)+'.</p>':'<div class="leer"><p class="s">Es fehlt nichts.</p></div>';F.forEach(function(b){var k=String(b.datum||'').slice(0,7);(M[k]=M[k]||[]).push(b)});h+=Object.keys(M).sort().reverse().map(function(k){return kap('',monT(k))+M[k].map(function(b){return zr(esc(nameS(b.gegenpartei)||'Ohne Namen'),tagT(b.datum),'<span class="s">'+fmtEur(b.betrag)+'</span>',"_fAuf('"+esc(String(b.id).replace(/['\\]/g,''))+"')",{ohne:1})}).join('')}).join('')}
  if(t==='archiv')h='<input class="suche" placeholder="Studio, Titel, Nummer" value="'+esc(such)+'" oninput="_bs(this.value)"><div id="barch">'+archiv((db.dokumente||[]).filter(function(x){return x.bestaetigt}))+'</div>';
- setze('dokumente',pk('Belege','','<button class="zus" onclick="_ablegen()">Ablegen</button>',window._dokBack==='heute'?'heute':'buch')+reiter([['pruefen','Prüfen',O.length||null],['fehlen','Fehlen',F.length||null],['archiv','Archiv']],t,'_bt')+h+mehr('dokumente'))}
+ setze('dokumente',pk('Belege','','<button class="zus" onclick="_ablegen()">Ablegen</button>',window._dokBack==='heute'?'heute':'buch')+reiter([['pruefen','Prüfen',O.length||null],['fehlen','Fehlen',F.length||null],['archiv','Archiv']],t,'_bt')+h+'<button class="leise" onclick="_belM()">Werkzeuge</button>')}
 window._fAuf=function(id){var b=_afHol(id),h='';if(!b)return;try{h=_afHinweis(b)}catch(e){}tuer(esc(nameS(b.gegenpartei)||'Ohne Namen'),'<div class="s" style="font-size:30px;padding:2px 4px 4px">'+fmtEur(b.betrag)+'</div><p class="l" style="padding:0 4px 12px">'+tagT(b.datum,1)+'</p>'+(h?'<div style="padding:0 4px 8px">'+h+'</div>':'')+'<button class="tat" onclick="_ablegen()">Beleg ablegen</button>'+zr('Kein Beleg nötig','','',"_fW('"+id+"','ohneBeleg')",{ohne:1})+zr('War privat','','',"_fW('"+id+"','privat')",{ohne:1})+zr('Eigenbeleg und mehr','bisherige Seite „Beleg fehlt?“','',"_tzu();afOeffnen();_afTipp('"+id+"')"))};
 var _arR=_autoRuhe1437;_autoRuhe1437=function(){var v=document.getElementById('view-dokumente');if(!v||!v.classList.contains('neuS'))return _arR();if(!v.classList.contains('active')||document.getElementById('tuer'))return false;v.classList.remove('neuS');try{return _arR()}finally{v.classList.add('neuS')}};
 
 /* Umsatzsteuer: schaltet ueber die bisherige Funktion, Jahr und Monat gehen mit. Quartal: bisherige Seite */
 window._ust=function(k){_ustYear=+k.slice(0,4);_ustMonth=+k.slice(5)-1;var war=((db.profil||{}).ust_eingereicht||{})[k];ustToggleEingereicht();showToast(war?'Wieder offen':'✓ '+monT(k)+' eingereicht');zeig('ust-voranmeldung')};
 window._ute=function(){_ustYear=uj;ustSelectMonth(um);ustExport()};
+/* Build 1459: Umsatzsteuer, Zeile antippen zeigt die Zahlungen dahinter. Gleiche Zuordnung wie _mev7Buckets */
+function vstM(){try{return _mev7Vorsteuer()}catch(e){return {}}}
+function udL(k,art){var N={};(dbv2.abrechner||[]).forEach(function(r){N[r.id]=r.name||r.anzeigename||''});
+ if(art==='vst')return (db.ausgaben||[]).filter(function(a){return String(a.datum||'').slice(0,7)===k&&(parseFloat(a.vorsteuer!=null?a.vorsteuer:a.mwst)||0)}).map(function(a){return {d:a.datum,t:a.beschr||'Ausgabe',u:'aus '+fmtEur(+a.brutto||0),w:parseFloat(a.vorsteuer!=null?a.vorsteuer:a.mwst)||0}}).sort(function(a,b){return a.d<b.d?-1:1});
+ return (dbv2.abrechnungen||[]).filter(function(a){return a.zahlungs_datum&&String(a.zahlungs_datum).slice(0,7)===k&&_vaZaehlt1300(a)&&(a.steuerfrei?'frei':String(a.klasse)==='4'?'k4':(parseFloat(a.ust_satz)||0)>=.13?'u19':'u7')===art}).map(function(a){var b=_v2Basis(a),u=parseFloat(a.ust_betrag)||0;if(art==='k4'){var w=_vaWerte1300(a,_k4Ust1300);b=w.basis;u=w.ust}
+  var T=(dbv2.abrechnung_termin_links||[]).filter(function(l){return l.abrechnung_id===a.id&&(db.termine||[]).some(function(t){return t.id===l.termin_id})}).map(function(l){return l.termin_id});
+  return {d:a.zahlungs_datum,t:N[a.abrechner_id]||a.beleg_nr||'Beleg',u:(a.beleg_nr&&N[a.abrechner_id]?a.beleg_nr:''),w:art==='frei'?b:u,b:art==='frei'?0:b,T:T.length===1?T[0]:''}}).sort(function(a,b){return a.d<b.d?-1:1})}
+window._ud=function(k,art){var L=udL(k,art),s=L.reduce(function(a,x){return a+x.w},0);
+ tuer({u7:'Steuer aus Gagen',u19:'Steuer aus Werbung',k4:'Studio Hamburg',frei:'Steuerfrei eingenommen',vst:'Vorsteuer'}[art],'<p class="l" style="margin:-4px 4px 12px;font-size:13px">'+monT(k)+(art==='vst'?', nach Datum des Belegs':', nach Tag des Geldeingangs')+'</p><div style="max-height:58vh;overflow:auto">'+L.map(function(x){return zr(esc(x.t),[tagT(x.d),x.u?esc(x.u):'',x.b?'aus '+fmtEur(x.b):''].filter(Boolean).join(' · '),fmtEur(x.w),x.T?"_tzu();openDetail('"+x.T+"')":'')}).join('')+'</div><div class="summe" style="padding-top:12px"><span>Zusammen</span><span class="s">'+fmtEur(s)+'</span></div>'+(art==='vst'&&k>'2026-12'?'<div style="height:10px"></div>'+zr('Monatlich abziehen','gilt ab dem nächsten offenen Monat','<span class="sch'+(_vstAn1460()?' an':'')+'" role="img" aria-label="'+(_vstAn1460()?'An':'Aus')+'"></span>',"_vstUm1460();_ud('"+k+"','vst')",{ohne:1}):''))};
 var _sU=sUst;
 function monatlich(){var v=(db.profil||{}).voranm;return v!=='quartalsweise'&&v!=='jährlich'}
 
@@ -38520,6 +38573,27 @@ function planen(){if(malt||plan)return;plan=setTimeout(function(){plan=null;var 
 var _sv=save,_sv2=saveV2;save=function(){var r=_sv.apply(this,arguments);planen();return r};saveV2=function(){var r=_sv2.apply(this,arguments);planen();return r};
 var _rD=rDokumente;rDokumente=function(){var r=_rD.apply(this,arguments);planen();return r};
 var _rHA=rHolviAbgleich;rHolviAbgleich=function(){var r=_rHA.apply(this,arguments);planen();return r};
+/* ═══ Build 1455: Ordner gewaehlt heisst uebernommen. Kein Zwischenblatt, danach zeigt die Liste, was da ist. Die alte Vorschau kommt nur, wenn die Zaehlung nicht aufgeht ═══ */
+var ovAlt=window._dokOrdnerVorschau,ogAlt=window.dokGotFilesFolder,toAlt=window.showToast,ovText='',ovNeu=0;
+function unles(){try{return JSON.parse(localStorage.getItem('synchron_unlesbar_1455'))||[]}catch(e){return []}}
+function unT(){var n=ovNeu;ovNeu=0;return n?(n===1?', 1 Datei nicht lesbar':', '+n+' Dateien nicht lesbar'):''}
+window.showToast=function(m){var t=String(m),a=[].slice.call(arguments);
+ if(/Format nicht unterstützt|weitere in Warteschlange/.test(t))return;
+ if(/^✓ \d+ Dokumente? importiert/.test(t)&&ovText){a[0]='✓ '+ovText+' geladen'+unT();ovText=''}
+ else if(/^Keine (neuen )?Dateien( –|$)/.test(t))a[0]='Nichts Neues im Ordner'+unT();
+ return toAlt.apply(this,a)};
+window.dokGotFilesFolder=function(inp){
+ // nicht lesbare Dateien merken (nur auf diesem Geraet), gemeldet wird jede nur beim ersten Mal. Namen stehen unter Werkzeuge
+ var U=Array.from(inp.files||[]).filter(function(f){var p=(f.webkitRelativePath||f.name).toLowerCase().split('/'),o=p.length>=3?p[1]:p.length===2?p[0]:'';return /dispo|gagenabrechnungen|ausgaben/.test(o)&&f.name[0]!=='.'&&!(f.type==='application/pdf'||/^image\//.test(f.type||'')||/\.(pdf|jpg|jpeg|png|heic|tiff|bmp|gif|webp)$/i.test(f.name))}).map(function(f){return f.name});
+ var alt=unles();ovNeu=U.filter(function(n){return alt.indexOf(n)<0}).length;
+ try{localStorage.setItem('synchron_unlesbar_1455',JSON.stringify(U))}catch(e){}
+ return ogAlt(inp)};
+window._dokOrdnerVorschau=function(F,sk,kat,gt,sg,sb,sn,A){
+ if(A&&sg&&['dispo','abrechn','ausgabe'].some(function(k){return (sb[k]||0)+(sn[k]||0)!==(sg[k]||0)})){ovAlt(F,sk,kat,gt,sg,sb,sn,A);return}
+ var z={dispo:0,abrechn:0,ausgabe:0,sonst:0};F.forEach(function(f){z[kat(f)||'sonst']++});
+ ovText=[[z.dispo,'Dispo','Dispos'],[z.abrechn,'Abrechnung','Abrechnungen'],[z.ausgabe,'Ausgabe','Ausgaben'],[z.sonst,'Beleg','Belege']].filter(function(x){return x[0]}).map(function(x){return x[0]+' '+(x[0]===1?x[1]:x[2])}).join(', ');
+ _belTab='pruefen';bi=0;_dokImportAndAnalyse(F,kat)};
+window._unl=function(){tuer('Nicht lesbar','<p class="l" style="margin:0 4px 12px;font-size:14px">Die App liest nur PDFs und Bilder.</p><div style="padding:0 4px;font-size:14px;line-height:1.8;word-break:break-word;max-height:50vh;overflow:auto">'+unles().map(esc).join('<br>')+'</div>')};
 var jaV=0;
 var _orSV=switchView,SEI={gvl:sGvl,buch:sBuch,buchhaltung:sBuch,'holvi-abgleich':sGeld,dokumente:sBel,'ust-voranmeldung':sUst,jahresabschluss:sAbs,gagenabrechnungen:sJahr,undo:sUndo,rechnungen:sRech,profil:sProfil};
 var KI={undo:1,'pers-daten':1,bankverbindung:1,finanzamt:1,gagensaetze:1,datenschutz:1,impressum:1};
